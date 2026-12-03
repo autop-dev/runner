@@ -1,0 +1,71 @@
+name: CI
+
+# The pull-request gate, and nothing else (control C80). A merge to main runs
+# no CI: the PR already ran these gates on its head, and the suite (~8 min) on
+# every merge was spend that tested nothing new. Releases are their own
+# workflow (release.yml), started by a version change on main.
+on:
+  # PRs into `epic/*` integration branches run no CI (control C56): ATC merges
+  # children on its own `Autop / …` statuses, and the epic release PR into
+  # main carries the whole integration through these gates.
+  pull_request:
+    branches: [main]
+    # `ready_for_review` so the first non-draft head gets its run.
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Must equal the exact pin in pyproject.toml; tests/test_lint_config.py asserts it.
+  RUFF_VERSION: "0.16.0"
+
+jobs:
+  python:
+    # Ubuntu only. The macOS leg ran the whole suite (~8 min) on every push
+    # at 10x the Ubuntu minute rate, and its only macOS-specific step was the
+    # launchd plist lint below, which plistlib covers on Linux (the file is
+    # XML; `plutil -lint` checks the same well-formedness and key types).
+    # Spend review 2026-10-18: this leg was the single largest Actions cost.
+    # Draft heads run nothing: Autop's coder runs the gates before every push
+    # and its pre-review loop pushes many draft heads per story.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    # 20, not 10: the suite passed 3,400 tests with spec 087 and the epic's
+    # release PR was cancelled at the 10-minute mark with nothing failing
+    # (runner#225).
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - run: ruff format --check .
+      - run: ruff check . --output-format=github
+      - name: launchd plist lint
+        run: python -c "import plistlib, sys; d = plistlib.load(open('deploy/dev.autop.runner.plist', 'rb')); sys.exit(0 if d.get('Label') else 'plist has no Label')"
+
+  shell:
+    # Draft heads run nothing: Autop's coder runs the gates before every push
+    # and its pre-review loop pushes many draft heads per story.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: bash -n and shellcheck on every shell script
+        run: |
+          set -eu
+          files=$(git ls-files '*.sh')
+          [ -z "$files" ] && { echo "no shell scripts yet"; exit 0; }
+          for f in $files; do bash -n "$f"; done
+          sudo apt-get install -y -q shellcheck >/dev/null
+          shellcheck -S warning $files

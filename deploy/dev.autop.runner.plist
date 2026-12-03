@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Autop runner as a macOS LaunchAgent — DIRECT-HOST mode (FR-026 opt-in).
+
+  WARNING: agents launched by this runner run directly on this Mac with
+  permission prompts skipped, confined only by Autop's hooks and command
+  guards, with access to everything your user can read. The container install
+  (deploy/compose.yml) is the supported default; read deploy/INSTALL.md first.
+
+  A LaunchAgent (not a LaunchDaemon) on purpose: it runs in your login
+  session, where your agent CLI's login (e.g. Claude Code's Keychain item)
+  lives. Install (replace the two placeholders):
+
+    sed -e "s#__HOME__#$HOME#g" -e "s#__AUTOP_BIN__#$(command -v autop)#g" \
+      deploy/dev.autop.runner.plist > ~/Library/LaunchAgents/dev.autop.runner.plist
+    plutil -lint ~/Library/LaunchAgents/dev.autop.runner.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.autop.runner.plist
+
+  Drain (finish the current job, then exit 0; not restarted until next login
+  or bootstrap):  launchctl kill SIGTERM gui/$(id -u)/dev.autop.runner
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.autop.runner</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__AUTOP_BIN__</string>
+    <string>runner</string>
+    <string>run</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- The explicit FR-026 opt-in; `autop runner run` refuses without it. -->
+    <key>AUTOP_EXECUTION</key>
+    <string>direct-host</string>
+    <!-- launchd's default PATH lacks Homebrew and ~/.local/bin, where git,
+         gh and the agent CLIs usually live. -->
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <!-- Start at login; restart after a crash, but not after a clean drain
+       (exit 0). Exit codes 1/4/5 (config, re-enroll, upgrade) also restart,
+       throttled, and log why each time: fix the cause, then drain it. -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+
+  <!-- SIGTERM means drain: allow the current job (AUTOP_JOB_TIMEOUT, 60 min
+       by default) to finish before launchd escalates to SIGKILL. -->
+  <key>ExitTimeOut</key>
+  <integer>3900</integer>
+
+  <key>ProcessType</key>
+  <string>Standard</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/autop-runner.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/autop-runner.log</string>
+</dict>
+</plist>

@@ -1,0 +1,15 @@
+[
+  {
+    "id": "f1",
+    "repo": "acme/api",
+    "path": "config/settings.py",
+    "line": 12,
+    "category": "secrets-and-credentials",
+    "rule": "hardcoded-secret",
+    "severity": "S1",
+    "title": "A live API key is committed to settings",
+    "evidence": "API_KEY = \"…\"",
+    "recommendation": "Move the key to the deployment's secret store and rotate it.",
+    "confidence": "high"
+  }
+]

@@ -1,0 +1,40 @@
+# Autop runner as a systemd *user* service — DIRECT-HOST mode (FR-026 opt-in).
+#
+# WARNING: agents launched by this runner run directly on this machine with
+# permission prompts skipped, confined only by Autop's hooks and command
+# guards, with access to everything your user can read. The container install
+# (deploy/compose.yml) is the supported default; read deploy/INSTALL.md first.
+#
+# A user unit, so it runs as you with your agent CLI's login. `autop runner
+# setup` writes and loads this file; do not hand-edit it.
+# Drain (finish the current job, exit 0, stay stopped):
+#   systemctl --user stop autop-runner
+
+[Unit]
+Description=Autop runner (direct-host mode; see deploy/INSTALL.md)
+Documentation=https://autop.dev
+
+[Service]
+Type=simple
+# The explicit FR-026 opt-in; `autop runner run` refuses without it.
+Environment="AUTOP_EXECUTION=direct-host"
+Environment="AUTOP_URL=$url"
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# --config explicitly: the CLI's default path is the direct-host one, but the
+# unit must not depend on that happening to agree.
+ExecStart=$autop runner run --config $config
+# Restart after a crash or a lost network, never after a clean drain (0) or
+# an error a restart cannot fix: 1 config, 4 credential rejected (re-enroll),
+# 5 protocol incompatible (upgrade).
+Restart=on-failure
+RestartSec=15
+RestartPreventExitStatus=1 4 5
+# SIGTERM to the runner only (it drains); the agent processes it supervises
+# are left to finish, and only a stop timeout escalates to SIGKILL for all.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=3900
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

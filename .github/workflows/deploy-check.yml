@@ -1,0 +1,51 @@
+name: Deploy check
+
+# The container image, Compose file and systemd unit, checked only when a PR
+# changes what they are built from (control C80). The image build installs
+# three agent CLIs and was the slowest job left in CI; a PR that touches none
+# of these paths cannot change its outcome. No branch protection requires this
+# check, so a PR it does not run on is not held pending.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "deploy/**"
+      - "pyproject.toml"
+      - "autop_runner/setup/**"
+      - ".github/workflows/deploy-check.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Draft heads run nothing: Autop's coder runs the gates before every push
+    # and its pre-review loop pushes many draft heads per story.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: systemd unit verifies
+        run: |
+          sudo mkdir -p /root/.local/bin && sudo cp /bin/true /root/.local/bin/autop
+          sudo systemd-analyze verify deploy/autop-runner.service
+      - name: Compose file validates
+        run: |
+          mkdir -p ~/.config/autop && touch ~/.config/autop/agent.env
+          AUTOP_REPOS_DIR=/tmp/repos docker compose -f deploy/compose.yml config -q
+      - name: Image builds, carries all three CLIs, and runs as any uid
+        run: |
+          docker build -f deploy/Dockerfile -t autop/runner:ci .
+          docker run --rm autop/runner:ci --version
+          docker run --rm --entrypoint sh autop/runner:ci -c 'claude --version && codex --version && gemini --version && gh --version && git --version'
+          # Hold, mention and review-completion reads need `gh api --slurp` (gh >= 2.48).
+          docker run --rm --entrypoint sh autop/runner:ci -c "gh api --help | grep -q -- '--slurp'"
+          docker run --rm --user 4242:4242 --group-add 0 --entrypoint sh autop/runner:ci \
+            -c 'touch "$HOME/writable" && autop runner status || true'

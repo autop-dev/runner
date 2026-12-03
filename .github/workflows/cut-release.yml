@@ -1,0 +1,104 @@
+# Cut a release: every push to main, or one button in the Actions tab (R011).
+#
+# A push to main releases itself as a patch (control C89): the operator wants
+# a merged change on customers' runners without a click. A push that already
+# changes the declared version is left to release.yml's own `push` trigger,
+# and a push touching only docs or tests releases nothing. The bump commit
+# this workflow pushes with GITHUB_TOKEN starts no workflow, so it never
+# re-triggers itself. The button stays for a minor or major bump.
+#
+# It raises the declared version (patch, minor or major), commits
+# "chore: release <version>" to main, then dispatches release.yml on main,
+# which publishes the image, the wheel, the tag and the GitHub release.
+#
+# Why the release is an explicit dispatch: GitHub starts no workflow for a push
+# GITHUB_TOKEN makes, so release.yml's `push` trigger never fires for this
+# commit; `workflow_dispatch` is the exception. No CI runs for the bump (control
+# C80): main runs no CI, the commit changes only the declared version, and the
+# code it releases already passed ci.yml in its pull request. This workflow
+# publishes nothing itself.
+name: Cut a release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "tests/**"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+# Two clicks or merges must not race to the same version. A pending run
+# replaced by a newer one loses nothing: the newer run bumps from main's tip,
+# which carries both commits.
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write          # the version commit on main
+      actions: write           # dispatch Release
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: main, fetch-depth: 0}
+      # A push that bumps the version itself is release.yml's to publish; a
+      # second bump on top would skip the version the author chose.
+      - id: gate
+        name: Skip a push that already raised the version
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null &&
+             ! git diff --quiet "$BEFORE" "$AFTER" -- autop_runner/__init__.py; then
+            echo "The push raised the version itself; release.yml publishes it." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "cut=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: commit
+        name: Raise the version and commit it to main
+        if: steps.gate.outputs.cut == 'true'
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$EVENT" = push ]; then how="Cut by the push of $(git rev-parse --short "$GITHUB_SHA") to main."
+          else how="Cut from the Actions tab by @$ACTOR."; fi
+          # A merge can land between checkout and push: bump again from the
+          # new tip rather than fail, so the release still covers it.
+          for attempt in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            version=$(python3 scripts/bump_version.py "$BUMP" | sed -n 's/^version=//p')
+            git commit -qam "chore: release $version" -m "$how"
+            git push origin HEAD:main && break
+            [ "$attempt" = 3 ] && { echo "::error::main kept moving; nothing released."; exit 1; }
+            sleep 5
+          done
+          printf 'version=%s\nsha=%s\n' "$version" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Committed v$version to main as $(git rev-parse --short HEAD)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Dispatch the release
+        if: steps.gate.outputs.cut == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.commit.outputs.version }}
+        run: |
+          set -eu
+          gh workflow run release.yml --ref main
+          echo "Release dispatched for v$VERSION." >> "$GITHUB_STEP_SUMMARY"

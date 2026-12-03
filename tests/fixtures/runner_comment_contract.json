@@ -1,0 +1,148 @@
+{
+  "source": {
+    "repository": "autop-dev/runner",
+    "commit": "6a408e181c6ac3fc7482e22f1216289ab2b8249f",
+    "path": "autop_runner/executor/comment_contract.py"
+  },
+  "protocol": {
+    "minimum": 16,
+    "maximum": 34,
+    "feature": 29,
+    "older_runner_maximum": 28,
+    "older_job_minimum": 28,
+    "older_job_negotiated": 28,
+    "older_job_claimable": true,
+    "feature_claimable_by_older_runner": false,
+    "feature_claimable_by_current_runner": true
+  },
+  "result_fields": [
+    "fact_ids",
+    "kind",
+    "question",
+    "reason_code",
+    "request_id",
+    "revision",
+    "source_digest",
+    "template"
+  ],
+  "templates": [
+    "code",
+    "code_review",
+    "explain",
+    "review",
+    "review_fix_review"
+  ],
+  "reasons": [
+    "insufficient_context",
+    "unsupported"
+  ],
+  "accepted": [
+    {
+      "name": "issue plan",
+      "target_kind": "issue",
+      "overrides": {}
+    },
+    {
+      "name": "pull request repair plan",
+      "target_kind": "pr",
+      "overrides": {
+        "template": "review_fix_review"
+      }
+    },
+    {
+      "name": "fact-based explanation",
+      "target_kind": "issue",
+      "overrides": {
+        "template": "explain",
+        "fact_ids": [
+          "state"
+        ]
+      }
+    },
+    {
+      "name": "clarification",
+      "target_kind": "issue",
+      "overrides": {
+        "kind": "clarify",
+        "template": null,
+        "question": "Which target should Autop use?"
+      }
+    },
+    {
+      "name": "refusal",
+      "target_kind": "issue",
+      "overrides": {
+        "kind": "refuse",
+        "template": null,
+        "reason_code": "unsupported"
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "name": "unknown field",
+      "target_kind": "issue",
+      "overrides": {
+        "authority": "write"
+      }
+    },
+    {
+      "name": "multiple templates",
+      "target_kind": "issue",
+      "overrides": {
+        "template": [
+          "code",
+          "review"
+        ]
+      }
+    },
+    {
+      "name": "forged request identity",
+      "target_kind": "issue",
+      "overrides": {
+        "request_id": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "boolean revision",
+      "target_kind": "issue",
+      "overrides": {
+        "revision": true
+      }
+    },
+    {
+      "name": "unknown fact",
+      "target_kind": "issue",
+      "overrides": {
+        "template": "explain",
+        "fact_ids": [
+          "private"
+        ]
+      }
+    },
+    {
+      "name": "repair plan on issue",
+      "target_kind": "issue",
+      "overrides": {
+        "template": "review_fix_review"
+      }
+    },
+    {
+      "name": "missing result field",
+      "target_kind": "issue",
+      "remove": [
+        "reason_code"
+      ],
+      "overrides": {}
+    },
+    {
+      "name": "nul clarification",
+      "target_kind": "issue",
+      "overrides": {
+        "kind": "clarify",
+        "template": null,
+        "question": "bad\u0000question"
+      }
+    }
+  ]
+}

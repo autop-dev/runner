@@ -1,0 +1,45 @@
+# Written by `autop runner setup` — re-run it rather than editing this file.
+#
+# The image is pinned by digest, so what starts is what the installer resolved.
+# It starts as root with only the two capabilities needed to enter the runner
+# account and launch agent children under their separate account. Mounts, and
+# nothing else of the host: the runner's own state,
+# the agent CLIs' writable state (Claude Code's and Codex's homes) and the
+# clones at their identical host path. The commit identity comes from Autop
+# with each job (spec 027); nothing of the host's git configuration is mounted.
+# The agent login is read by Docker from the env file; the runner never reads
+# it (D34).
+name: autop-runner
+
+services:
+  runner:
+    image: $image_ref
+    restart: unless-stopped
+    init: true
+    user: "0:0"
+    stop_signal: SIGTERM
+    stop_grace_period: 65m
+    env_file:
+      - path: $agent_env
+        required: true
+      - path: $runner_env
+        required: true
+    environment:
+      AUTOP_EXECUTION: container
+      AUTOP_RUNNER_UID: "$uid"
+      AUTOP_RUNNER_GID: "$gid"
+      AUTOP_AGENT_UID: "$agent_uid"
+    volumes:
+      - $state:/home/autop/.autop
+      - $agent_home:/home/autop/.claude
+      - $codex_home:/home/autop/.codex
+      - $repos_dir:$repos_dir
+    network_mode: bridge
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

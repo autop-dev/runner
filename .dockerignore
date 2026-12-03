@@ -1,0 +1,19 @@
+# Only the package and its metadata go into the image. Never a credential,
+# config, clone or virtualenv from the developer's checkout.
+.git/
+.github/
+.venv/
+**/__pycache__/
+**/*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+tests/
+.env
+**/.env
+**/*.pem
+runner.local.json
+**/runner-credential.json
+**/.DS_Store

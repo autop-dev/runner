@@ -1,0 +1,73 @@
+# Autop runner in a container — the default install (FR-026; deploy/INSTALL.md).
+#
+#   cd runner && export AUTOP_REPOS_DIR=$HOME/autop/repos
+#   docker compose -f deploy/compose.yml build
+#   docker compose -f deploy/compose.yml run --rm runner runner enroll --url https://api.autop.dev
+#   docker compose -f deploy/compose.yml up -d            # runs `autop runner run`
+#   docker compose -f deploy/compose.yml stop             # drain: finish current job, exit
+#
+# Mounts (and nothing else of the host):
+#   ~/autop/runner      → /home/autop/.autop   runner.json (non-secret), the runner
+#                          credential (0600, written by `enroll`), run state. Its
+#                          own directory, so a host runner's pid file and the
+#                          container's can never be confused.
+#   $AUTOP_REPOS_DIR    → the same absolute path   the clones named in runner.json.
+#                          Mounted at the identical path so runner.json and git's
+#                          worktree metadata are valid on both sides; worktrees
+#                          are created next to each clone, so mount the parent.
+#                          Keep the clones under ~/autop too (~/autop/repos), and
+#                          an engine VM needs only ~/autop shared, never ~.
+#   agent login         → env file read by Docker (never by the runner, never in
+#                          the image); optional read-only file mounts below.
+#   agent-home volume   → /home/autop/.claude   the agent CLI's writable state.
+# Nothing of the host's git configuration: the commit identity comes from Autop
+# with each job (spec 027).
+
+name: autop-runner
+
+services:
+  runner:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        AGENT_CLIS: ${AUTOP_AGENT_CLIS:-claude}
+    image: autop/runner:${AUTOP_RUNNER_TAG:-local}
+    # Comes back after a reboot or a Docker restart (FR-045); `compose stop`
+    # (a drain) is remembered and not undone.
+    restart: unless-stopped
+    init: true
+    # The image is uid-agnostic (D69): run as the host user so clones and
+    # worktrees keep their owner, with group 0 for a writable HOME.
+    user: "${AUTOP_UID:-1000}:${AUTOP_GID:-1000}"
+    group_add: ["0"]
+    # SIGTERM = drain: finish the current job (up to AUTOP_JOB_TIMEOUT, 60 min
+    # by default), claim nothing new, exit 0.
+    stop_signal: SIGTERM
+    stop_grace_period: 65m
+    env_file:
+      - path: ${AUTOP_AGENT_ENV_FILE:-${HOME}/.config/autop/agent.env}
+        required: true
+    environment:
+      AUTOP_EXECUTION: container
+    volumes:
+      - ${AUTOP_CONTAINER_HOME:-${HOME}/autop/runner}:/home/autop/.autop
+      - ${AUTOP_REPOS_DIR:?set AUTOP_REPOS_DIR to the directory holding your Autop clones}:${AUTOP_REPOS_DIR}
+      - agent-home:/home/autop/.claude
+      # Codex keeps its login in its own home; writable, because a ChatGPT
+      # login refreshes by rewriting it (create the directory 0700 first, then
+      # sign in with `codex login --device-auth` in a one-off container):
+      # - ${AUTOP_CONTAINER_HOME:-${HOME}/autop/runner}/codex-home:/home/autop/.codex
+    # One service with outbound HTTPS only: the default bridge, no project
+    # network (nothing listens; nothing needs to reach the runner).
+    network_mode: bridge
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  agent-home:

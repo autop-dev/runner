@@ -1,0 +1,29 @@
+# Autop's gate contract for this repository (control spec 059, C88).
+# shellcheck is not in the runner image, so it is CI-authoritative: a job lists
+# it under "Gates not run locally" instead of stopping, and the plane holds a
+# release into main until the `shell` check passes. The image build stays
+# undeclared: its `deploy` check runs only when deploy/ changes.
+version = 1
+
+[[gate]]
+name = "pytest"
+run = ".venv/bin/pytest -v"
+
+[[gate]]
+name = "ruff format"
+run = ".venv/bin/ruff format --check ."
+
+[[gate]]
+name = "ruff lint"
+run = ".venv/bin/ruff check ."
+
+[[gate]]
+name = "bash -n"
+run = "for f in $(git ls-files '*.sh'); do bash -n \"$f\" || exit 1; done"
+
+[[gate]]
+name = "shellcheck"
+run = "shellcheck -S warning $(git ls-files '*.sh')"
+where = "ci"
+ci_check = "shell"
+why = "shellcheck is not installed in the runner image"

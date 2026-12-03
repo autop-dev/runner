@@ -1,0 +1,338 @@
+# A version change on main releases itself: a push to main that touches the
+# declared version (autop_runner/__init__.py) or what the release is built
+# from starts this workflow directly (control C80). It no longer waits for a
+# CI run on main, because main runs no CI: every change reached main through a
+# pull request whose head passed ci.yml, and rerunning the suite on each merge
+# only to gate this workflow was most of the Actions spend. A push whose
+# version is already tagged ends in `prepare` with nothing built.
+# cut-release.yml (R011) commits its bump with GITHUB_TOKEN, whose push starts
+# no workflow, so it dispatches this one on main instead; a dispatch from any
+# other branch is refused.
+#
+# Order: image → wheel → tag → verify. The image goes first because the wheel
+# is what customers install and its wizard immediately pulls
+# ghcr.io/autop-dev/runner:<version>; a wheel without its image is the broken
+# installer this workflow exists to prevent. The tag goes last, and only with
+# the wheel attached to its release, so that an existing v<version> means
+# everything is out, and a re-run of a partial release republishes the image
+# labels, skips a wheel the index already has, finishes a draft release and
+# never moves a tag. Pull requests build both images and the wheel and publish
+# nothing.
+#
+# Releases run one at a time, oldest first: an admitted run waits in `prepare`
+# until every older release run has finished, then looks the tag up again, so
+# two runs never publish one version from different commits. The wait is a
+# turnstile rather than a concurrency group because a group keeps only one
+# pending run and cancels it for the next, which would drop a version bump.
+# "Re-run failed jobs" keeps the earlier attempt's `prepare`, so every job that
+# builds (image, wheel) or publishes under a name (manifest, publish, tag)
+# passes the same turnstile first; once v<version> exists, by this run or
+# another, it builds and publishes nothing more and succeeds.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/release.yml", "pyproject.toml", "deploy/Dockerfile", "autop_runner/__init__.py"]
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    # `ready_for_review` so the first non-draft head gets its dry run.
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: [".github/workflows/release.yml", "pyproject.toml", "deploy/Dockerfile", "autop_runner/__init__.py"]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    # A draft PR builds nothing: Autop's coder pushes many draft heads per
+    # story, and the dry run builds two images.
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+       github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350       # an admitted run may queue behind older releases
+    permissions:
+      contents: read
+      actions: read            # the queue lists runs
+    outputs:
+      version: ${{ steps.probe.outputs.version }}
+      sha: ${{ steps.probe.outputs.sha }}
+      release: ${{ steps.queue.outputs.release == 'true' }}
+    steps:
+      - uses: actions/checkout@v5
+        with: {ref: "${{ github.sha }}"}
+      - id: probe
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          version=$(python3 -c "import autop_runner; print(autop_runner.__version__)")
+          sha=$(git rev-parse HEAD)
+          printf 'version=%s\nsha=%s\n' "$version" "$sha" >> "$GITHUB_OUTPUT"
+          # Fail closed: an unanswered lookup must not rebuild a released version.
+          tags=$(git ls-remote --tags origin "refs/tags/v$version") || { echo "::error::Could not look up tag v$version; nothing is released."; exit 1; }
+          if [ -n "$tags" ]; then
+            echo "v$version already released; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$EVENT" = pull_request ]; then
+            echo "Dry run for v$version: build only, nothing is published." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "queue=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The turnstile: `prepare` passes it once admitted; every later job but
+      # verify passes it again on every attempt, so a re-run of failed jobs
+      # queues behind runs started meanwhile. Its `release` output gates
+      # building and publishing. A pull request never queues.
+      - &queue
+        id: queue
+        name: Wait for older releases, then look the tag up again
+        if: >-
+          github.event_name != 'pull_request' &&
+          (github.job != 'prepare' || steps.probe.outputs.queue == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version || steps.probe.outputs.version }}
+          TURNS: "660"         # 30 s apart: 5.5 h, inside the job timeout
+        run: |
+          set -eu
+          # No release run (any trigger but a PR) whose current attempt started
+          # before this one's is unfinished, on any page of any status. A
+          # lookup that fails is not an answer: keep waiting.
+          first_in_line() {
+            mine=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at) || return 1
+            for s in requested queued pending waiting in_progress; do
+              older=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?status=$s&per_page=100" --paginate \
+                --jq ".workflow_runs[] | select(.event != \"pull_request\" and .id != $GITHUB_RUN_ID
+                  and [.run_started_at, .id] < [\"$mine\", $GITHUB_RUN_ID]) | .id") && [ -z "$older" ] || return 1
+            done
+          }
+          i=0
+          until first_in_line; do
+            [ "$((i += 1))" -lt "$TURNS" ] ||
+              { echo "::error::Older release runs are still unfinished; v$VERSION is not released. Re-run this run once they finish."; exit 1; }
+            sleep 30
+          done
+          # Fail closed. A tag, on any commit, means this run or another one
+          # released the version meanwhile: nothing more is published.
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" \
+            --jq ".[] | select(.ref == \"refs/tags/v$VERSION\") | .object.sha") ||
+            { echo "::error::Could not look up tag v$VERSION; nothing more is published."; exit 1; }
+          [ -z "$tagged" ] || echo "v$VERSION was already released from $tagged; nothing more to do." >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$tagged" ] || echo "release=true" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true' || github.event_name == 'pull_request'
+    strategy:
+      matrix:
+        include:
+          - {platform: linux/amd64, arch: amd64, runner: ubuntu-latest}
+          - {platform: linux/arm64, arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350       # a re-run of failed jobs may queue behind newer releases
+    permissions:
+      contents: read
+      actions: read            # the queue lists runs
+      packages: write
+    steps:
+      - *queue
+      - uses: actions/checkout@v5
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+        with: {ref: "${{ needs.prepare.outputs.sha }}"}
+      - uses: docker/setup-buildx-action@v3
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+      - uses: docker/login-action@v3
+        if: steps.queue.outputs.release == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: ${{ matrix.platform }}
+          tags: ghcr.io/autop-dev/runner
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=${{ steps.queue.outputs.release == 'true' }}
+      - if: steps.queue.outputs.release == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests" && touch "$RUNNER_TEMP/digests/$(echo '${{ steps.build.outputs.digest }}' | cut -d: -f2)"
+      - if: steps.queue.outputs.release == 'true'
+        uses: actions/upload-artifact@v4
+        with: {name: "digest-${{ matrix.arch }}", path: "${{ runner.temp }}/digests/*",
+               if-no-files-found: error, overwrite: true, retention-days: 1}
+
+  manifest:
+    needs: [prepare, image]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350       # a re-run of failed jobs may queue behind newer releases
+    permissions:
+      contents: read
+      actions: read            # the queue lists runs
+      packages: write
+    steps:
+      - *queue
+      - if: steps.queue.outputs.release == 'true'
+        uses: actions/download-artifact@v4
+        with: {pattern: digest-*, merge-multiple: true, path: "${{ runner.temp }}/digests"}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: One manifest list under <version> and latest
+        if: steps.queue.outputs.release == 'true'
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          # The label the setup wizard pulls; tests/test_release_config.py pins this form.
+          IMAGE: ghcr.io/autop-dev/runner:${{ needs.prepare.outputs.version }}
+        run: |
+          # shellcheck disable=SC2046
+          docker buildx imagetools create -t "$IMAGE" -t ghcr.io/autop-dev/runner:latest \
+            $(printf 'ghcr.io/autop-dev/runner@sha256:%s ' *)
+
+  # Built (and checked) on PRs too, outside the `release` environment, so that
+  # environment can be restricted to main; only `publish` enters it.
+  wheel:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350       # a re-run of failed jobs may queue behind newer releases
+    permissions:
+      contents: read
+      actions: read            # the queue lists runs
+    steps:
+      - *queue
+      - uses: actions/checkout@v5
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+        with: {ref: "${{ needs.prepare.outputs.sha }}"}
+      - uses: actions/setup-python@v6
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+        with:
+          python-version: "3.13"
+      - run: pip install build && python -m build
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+      - name: The wheel carries the installer's templates
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          need = [
+              "autop_runner/setup/templates/compose.yml.tmpl",
+              "autop_runner/setup/templates/autop-runner.service.tmpl",
+              "autop_runner/setup/templates/dev.autop.runner.plist.tmpl",
+          ]
+          missing = [n for n in need if n not in names]
+          raise SystemExit(f"missing from the wheel: {missing}" if missing else 0)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: steps.queue.outputs.release == 'true' || github.event_name == 'pull_request'
+        with:
+          name: wheel
+          # Fails unless the wheel carries the declared version.
+          path: dist/autop_runner-${{ needs.prepare.outputs.version }}-py3-none-any.whl
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [prepare, manifest, wheel]     # the image is out before the wheel
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350       # a re-run of failed jobs may queue behind newer releases
+    environment: release
+    permissions:
+      contents: read
+      actions: read            # the queue lists runs
+      id-token: write          # PyPI trusted publishing: no long-lived token
+    steps:
+      - *queue
+      - uses: actions/download-artifact@v4
+        if: steps.queue.outputs.release == 'true'
+        with: {name: wheel, path: dist}
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: steps.queue.outputs.release == 'true'
+        with: {skip-existing: true}
+
+  tag:
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350       # a re-run of failed jobs may queue behind newer releases
+    permissions:
+      contents: write
+      actions: read            # the queue lists runs
+    steps:
+      - *queue
+      - uses: actions/download-artifact@v4
+        if: steps.queue.outputs.release == 'true'
+        with: {name: wheel, path: dist}
+      - name: Tag v<version> on the tested commit with a GitHub release
+        if: steps.queue.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -eu
+          # A draft has no tag: v<version> appears only when the draft is
+          # published with the wheel attached, so a failed upload leaves no tag
+          # and a re-run finishes the draft. A published release (a re-run
+          # after this step succeeded) is kept as is: the tag never moves. A
+          # draft left by a run of an earlier commit is retargeted to this one,
+          # whose wheel it now carries.
+          draft=$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null) ||
+            { gh release create "v$VERSION" --target "$SHA" --draft --title "autop-runner $VERSION" --generate-notes; draft=true; }
+          if [ "$draft" = true ]; then
+            gh release upload "v$VERSION" --clobber dist/*.whl
+            gh release edit "v$VERSION" --target "$SHA" --draft=false
+          fi
+          gh release view "v$VERSION" --json url --jq '"Released \(.url)."' >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    needs: [prepare, tag]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - name: The index serves autop-runner==<version>
+        run: |
+          for i in 1 2 3 4 5; do
+            pip download "autop-runner==$VERSION" --no-deps --no-cache-dir -d "$RUNNER_TEMP/wheel" && exit 0
+            [ "$i" = 5 ] || sleep 30
+          done
+          echo "::error::autop-runner==$VERSION is not downloadable from PyPI"; exit 1
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: The manifest list carries both architectures
+        run: |
+          out=$(docker buildx imagetools inspect "ghcr.io/autop-dev/runner:$VERSION")
+          for p in linux/amd64 linux/arm64; do
+            echo "$out" | grep -q "$p" || { echo "::error::$p missing from ghcr.io/autop-dev/runner:$VERSION"; exit 1; }
+          done
+      - name: The image is pullable anonymously
+        run: |
+          denied() { echo "::error::ghcr.io/autop-dev/runner is not public yet — complete the post-release human task (make the package public), then re-run this job"; exit 1; }
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:autop-dev/runner:pull" \
+            | python -c 'import json, sys; print(json.load(sys.stdin).get("token", ""))') || denied
+          [ -n "$token" ] || denied
+          curl -fsS -o /dev/null -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+            "https://ghcr.io/v2/autop-dev/runner/manifests/$VERSION" || denied
+          echo "ghcr.io/autop-dev/runner:$VERSION is public." >> "$GITHUB_STEP_SUMMARY"

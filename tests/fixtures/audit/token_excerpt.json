@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "summary": "Two credential findings and one CI gap across acme/api and the control repository.",
+  "findings": [
+    {
+      "id": "f1",
+      "repo": "acme/api",
+      "path": "config/settings.py",
+      "line": 12,
+      "category": "secrets-and-credentials",
+      "rule": "hardcoded-secret",
+      "severity": "S1",
+      "title": "A live API key is committed to settings",
+      "evidence": "token = \"ghp_TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\" # deploy via https://deploy:hunter2@git.example.com x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x ",
+      "recommendation": "Rotate the token, then replace QWxhZGRpbjpvcGVuIHNlc2FtZQ== in the env with a secret reference.",
+      "confidence": "high"
+    }
+  ]
+}

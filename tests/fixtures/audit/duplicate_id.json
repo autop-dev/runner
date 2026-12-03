@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "summary": "Two credential findings and one CI gap across acme/api and the control repository.",
+  "findings": [
+    {
+      "id": "f1",
+      "repo": "acme/api",
+      "path": "config/settings.py",
+      "line": 12,
+      "category": "secrets-and-credentials",
+      "rule": "hardcoded-secret",
+      "severity": "S1",
+      "title": "A live API key is committed to settings",
+      "evidence": "API_KEY = \"…\"",
+      "recommendation": "Move the key to the deployment's secret store and rotate it.",
+      "confidence": "high"
+    },
+    {
+      "id": "f2",
+      "repo": "acme/acme-autopilot",
+      "path": ".github/workflows/ci.yml",
+      "line": null,
+      "category": "ci-cd-and-branch-protection",
+      "rule": "missing-required-checks",
+      "severity": "S3",
+      "title": "Default branch has no required checks",
+      "evidence": "",
+      "recommendation": "Require the CI workflow's checks on main before merging.",
+      "confidence": "medium"
+    },
+    {
+      "id": "f1",
+      "repo": "acme/api",
+      "path": "app/logging.py",
+      "line": 40,
+      "category": "data-exposure-and-logging",
+      "rule": "token-in-log",
+      "severity": "S2",
+      "title": "Request headers are logged with the bearer token",
+      "evidence": "log.info(\"headers %s\", request.headers)",
+      "recommendation": "Drop the Authorization header before logging request headers.",
+      "confidence": "high"
+    }
+  ]
+}
