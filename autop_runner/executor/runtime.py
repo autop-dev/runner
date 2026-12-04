@@ -36,6 +36,7 @@ import threading
 import time
 from collections.abc import Callable
 
+from autop_runner import gitenv
 from autop_runner.credentials.broker import for_env
 from autop_runner.executor import rubric, toolchain
 from autop_runner.executor.outcome import (
@@ -353,6 +354,13 @@ def run_agent(
 
     def complete(outcome: RunOutcome) -> RunOutcome:
         sync_tool_output_telemetry(sink, tool_output_dir)
+        key = gitenv.unsafe_local_config(cwd)
+        if key is not None:
+            return RunOutcome(
+                False,
+                f"unsafe repository configuration: {key}",
+                subtype="unsafe_repository_configuration",
+            )
         return with_autop_blockers(outcome, tool_output_dir)
 
     if provider in EXTERNAL_PROVIDERS:
@@ -661,6 +669,15 @@ def run_agent(
         if feeder.error is not None:
             log.warning("claude run: stdin feed failed: %r", feeder.error)
     stderr = stderr_chunks[0] if stderr_chunks else ""
+    unsafe_key = gitenv.unsafe_local_config(cwd)
+    if unsafe_key is not None:
+        return complete(
+            RunOutcome(
+                False,
+                f"unsafe repository configuration: {unsafe_key}",
+                subtype="unsafe_repository_configuration",
+            )
+        )
     correction = landed.get("publication_correction")
     if correction is not None and not cancelled.is_set():
         verification, session_id, remaining_turns = correction

@@ -28,7 +28,8 @@ per-job token fetched from Autop under the job's lease (D-A).
 
 ## Security boundary
 
-Container mode is the isolated option. It uses separate OS accounts for the
+Container mode is the isolated option. Setup and the checked-in example compose
+file use separate OS accounts for the
 runner process and agent CLIs. The runner account owns the runner credential
 and private process state; the agent account reaches only the shared-group job
 socket, clones, and worktrees. The credential lives in a host-only environment

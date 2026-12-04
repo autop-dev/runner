@@ -21,8 +21,22 @@ environment every flow runs with (`credentials.env.job_env`).
 
 from __future__ import annotations
 
+import os
+import pathlib
+import shutil
+import subprocess
 from collections.abc import Mapping
 from typing import Any
+
+RUNNER_CREDENTIAL_KEYS = frozenset({"AUTOP_RUNNER_TOKEN", "AUTOP_ENROLL_TOKEN"})
+RUNNER_GITCONFIG = pathlib.Path("~/.autop/runner.gitconfig").expanduser()
+HARDENING = (("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"))
+_LFS = {
+    "filter.lfs.clean": "git-lfs clean -- %f",
+    "filter.lfs.smudge": "git-lfs smudge -- %f",
+    "filter.lfs.process": "git-lfs filter-process",
+    "filter.lfs.required": "true",
+}
 
 GIT_LOCATION_KEYS = frozenset(
     {
@@ -52,6 +66,143 @@ def scrub(env: Mapping[str, str]) -> dict[str, str]:
     }
     out["GIT_TERMINAL_PROMPT"] = "0"
     return out
+
+
+def write_runner_gitconfig(
+    state_dir: pathlib.Path, repos_dir: pathlib.Path | None = None
+) -> pathlib.Path:
+    """Write the runner-owned global config outside agent-writable checkouts."""
+    path = pathlib.Path(state_dir) / "runner.gitconfig"
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lines = []
+    if repos_dir is not None:
+        lines.extend(("[safe]", f"\tdirectory = {repos_dir}"))
+    if shutil.which("git-lfs"):
+        lines.extend(
+            (
+                "[filter \"lfs\"]",
+                "\tclean = git-lfs clean -- %f",
+                "\tsmudge = git-lfs smudge -- %f",
+                "\tprocess = git-lfs filter-process",
+                "\trequired = true",
+            )
+        )
+    text = "\n".join(lines) + ("\n" if lines else "")
+    temporary = path.with_suffix(".tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        stream.write(text)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+    global RUNNER_GITCONFIG
+    RUNNER_GITCONFIG = path
+    return path
+
+
+def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Harden a runner-account git environment without losing job helpers."""
+    source = dict(os.environ if base is None else base)
+    try:
+        count = int(source.get("GIT_CONFIG_COUNT", "0"))
+    except (TypeError, ValueError):
+        count = 0
+    # Only job environments created by credentials.env may carry trusted
+    # command-scope entries (the broker helper). Ambient GIT_CONFIG_* is
+    # attacker-controlled inheritance and scrubbed rather than replayed.
+    existing = (
+        [
+            (source.get(f"GIT_CONFIG_KEY_{n}"), source.get(f"GIT_CONFIG_VALUE_{n}"))
+            for n in range(max(0, count))
+        ]
+        if source.get("AUTOP_TOKEN_SOCKET")
+        else []
+    )
+    env = scrub(source)
+    if source.get("AUTOP_TOKEN_SOCKET"):
+        for key, value in source.items():
+            if key.startswith(GIT_IDENTITY_PREFIXES):
+                env[key] = value
+    for key in RUNNER_CREDENTIAL_KEYS:
+        env.pop(key, None)
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = str(RUNNER_GITCONFIG)
+    config = [(k, v) for k, v in existing if k is not None and v is not None]
+    config.extend(HARDENING)
+    env["GIT_CONFIG_COUNT"] = str(len(config))
+    for n, (key, value) in enumerate(config):
+        env[f"GIT_CONFIG_KEY_{n}"] = key
+        env[f"GIT_CONFIG_VALUE_{n}"] = value
+    return env
+
+
+def _unsafe(key: str, value: str) -> bool:
+    key = key.lower()
+    if key.startswith("filter.lfs."):
+        return key not in _LFS or value != _LFS[key]
+    if key.startswith("alias."):
+        return value.lstrip().startswith("!")
+    exact = {
+        "core.fsmonitor",
+        "core.hookspath",
+        "core.sshcommand",
+        "core.gitproxy",
+        "core.askpass",
+        "core.editor",
+        "core.pager",
+        "sequence.editor",
+        "diff.external",
+        "gpg.program",
+        "uploadpack.packobjectshook",
+    }
+    if key in exact:
+        return True
+    parts = key.split(".")
+    return (
+        key.startswith(("credential.", "include.", "includeif.", "filter."))
+        or (len(parts) >= 3 and parts[0] == "diff" and parts[-1] in {"textconv", "command"})
+        or (len(parts) >= 3 and parts[0] == "merge" and parts[-1] == "driver")
+        or (len(parts) >= 3 and parts[0] == "gpg" and parts[-1] == "program")
+    )
+
+
+def unsafe_local_config(path: pathlib.Path) -> str | None:
+    """Return the first program-executing local/worktree key, never its value."""
+    if not (pathlib.Path(path) / ".git").exists():
+        return None
+    for scope in ("--local", "--worktree"):
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(path), "config", scope, "--null", "--list"],
+                cwd=None,
+                env=runner_git_env(),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode:
+            continue
+        for entry in done.stdout.split("\0"):
+            if not entry:
+                continue
+            key, _, value = entry.partition("\n")
+            if _unsafe(key, value):
+                return key
+    return None
+
+
+class UnsafeRepositoryConfig(RuntimeError):
+    def __init__(self, key: str):
+        self.key = key
+        super().__init__(f"unsafe repository configuration: {key}")
+
+
+def refuse_unsafe_local_config(path: pathlib.Path) -> None:
+    key = unsafe_local_config(path)
+    if key is not None:
+        raise UnsafeRepositoryConfig(key)
 
 
 def identity(job: Mapping[str, Any]) -> tuple[str, str] | None:

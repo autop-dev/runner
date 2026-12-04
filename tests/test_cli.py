@@ -19,6 +19,11 @@ from autop_runner.setup.layout import HOME as SETUP_HOME
 from autop_runner.setup.layout import runner_json
 
 
+@pytest.fixture(autouse=True)
+def _allow_shared_container_for_legacy_cli_fixtures(monkeypatch):
+    monkeypatch.setenv("AUTOP_ALLOW_SHARED_ACCOUNT", "1")
+
+
 def test_version_flag(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["--version"])

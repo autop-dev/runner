@@ -38,7 +38,7 @@ def git_read_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     repo path (`-C <path> ...`): `gitenv.scrub` of `base` (default
     `os.environ`; pass an explicit mapping in tests), so an inherited
     `GIT_DIR` cannot make every child answer for one repository."""
-    return gitenv.scrub(os.environ if base is None else base)
+    return gitenv.runner_git_env(os.environ if base is None else base)
 
 
 def valid_full_name(full_name: str) -> bool:
@@ -249,6 +249,7 @@ def _origin_name(path: pathlib.Path) -> str | None:
     if not (path / ".git").exists():
         return None
     try:
+        gitenv.refuse_unsafe_local_config(path)
         r = subprocess.run(
             ["git", "-C", str(path), "remote", "get-url", "origin"],
             capture_output=True,

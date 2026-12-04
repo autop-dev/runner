@@ -22,6 +22,7 @@ import pathlib
 import stat
 import subprocess
 
+from autop_runner import gitenv
 from autop_runner.redact import redact_text
 
 FILE = ".autop/ci_verdict.json"
@@ -51,12 +52,14 @@ def tracked(wt: pathlib.Path, name: str = FILE) -> bool:
     if not (pathlib.Path(wt) / ".git").exists():
         return False
     try:
+        gitenv.refuse_unsafe_local_config(pathlib.Path(wt))
         p = subprocess.run(
             ["git", "ls-files", "--cached", "--", name],
             cwd=str(wt),
             capture_output=True,
             text=True,
             timeout=30,
+            env=gitenv.runner_git_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return True

@@ -32,6 +32,7 @@ import time
 from contextlib import contextmanager
 
 from autop_runner.credentials import broker as credential_broker
+from autop_runner import gitenv
 
 log = logging.getLogger("autop.runner.git")
 
@@ -63,8 +64,15 @@ def sh(
     env: dict | None = None,
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess:
+    if args[:1] == ["git"] and cwd is not None:
+        gitenv.refuse_unsafe_local_config(pathlib.Path(cwd))
     return subprocess.run(
-        args, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout
+        args,
+        cwd=cwd,
+        env=gitenv.runner_git_env(env),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
     )
 
 

@@ -1,4 +1,4 @@
-# Autop runner in a container — the default install (FR-026; deploy/INSTALL.md).
+# Autop runner with separate runner and agent accounts by default.
 #
 #   cd runner && export AUTOP_REPOS_DIR=$HOME/autop/repos
 #   docker compose -f deploy/compose.yml build
@@ -37,10 +37,9 @@ services:
     # (a drain) is remembered and not undone.
     restart: unless-stopped
     init: true
-    # The image is uid-agnostic (D69): run as the host user so clones and
-    # worktrees keep their owner, with group 0 for a writable HOME.
-    user: "${AUTOP_UID:-1000}:${AUTOP_GID:-1000}"
-    group_add: ["0"]
+    # Start as root only long enough to enter the runner account and retain
+    # SETUID/SETGID for agent children; isolation.py drops every other privilege.
+    user: "0:0"
     # SIGTERM = drain: finish the current job (up to AUTOP_JOB_TIMEOUT, 60 min
     # by default), claim nothing new, exit 0.
     stop_signal: SIGTERM
@@ -50,6 +49,9 @@ services:
         required: true
     environment:
       AUTOP_EXECUTION: container
+      AUTOP_RUNNER_UID: "${AUTOP_RUNNER_UID:-1000}"
+      AUTOP_RUNNER_GID: "${AUTOP_RUNNER_GID:-1000}"
+      AUTOP_AGENT_UID: "${AUTOP_AGENT_UID:-1001}"
     volumes:
       - ${AUTOP_CONTAINER_HOME:-${HOME}/autop/runner}:/home/autop/.autop
       - ${AUTOP_REPOS_DIR:?set AUTOP_REPOS_DIR to the directory holding your Autop clones}:${AUTOP_REPOS_DIR}
@@ -62,6 +64,7 @@ services:
     # network (nothing listens; nothing needs to reach the runner).
     network_mode: bridge
     cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
     security_opt: ["no-new-privileges:true"]
     logging:
       driver: json-file

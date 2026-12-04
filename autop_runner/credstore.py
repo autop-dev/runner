@@ -21,6 +21,7 @@ from collections.abc import Mapping
 DEFAULT_PATH = pathlib.Path("~/.autop/runner-credential.json").expanduser()
 ENV_URL = "AUTOP_URL"
 ENV_TOKEN = "AUTOP_RUNNER_TOKEN"
+ENV_ENROLL_TOKEN = "AUTOP_ENROLL_TOKEN"
 
 
 class CredentialError(RuntimeError):
@@ -48,22 +49,28 @@ def save(path: pathlib.Path, credential: Credential) -> None:
 
 
 def load(path: pathlib.Path, env: Mapping[str, str] | None = None) -> Credential:
-    env = os.environ if env is None else env
+    process_env = env is None
+    env = os.environ if process_env else env
     if env.get(ENV_TOKEN):
         if not env.get(ENV_URL):
             raise CredentialError(f"{ENV_TOKEN} is set but {ENV_URL} is not")
-        return Credential(env[ENV_URL], None, env[ENV_TOKEN])
-    try:
-        mode = path.stat().st_mode & 0o777
-    except FileNotFoundError:
-        raise CredentialError(
-            f"no runner credential at {path}; run `autop runner enroll` first"
-        ) from None
-    if mode & 0o077:
-        raise CredentialError(f"{path} must not be readable by others (chmod 600)")
-    data = json.loads(path.read_text())
-    return Credential(
-        url=env.get(ENV_URL) or data["url"],
-        runner_id=data.get("runner_id"),
-        token=data["token"],
-    )
+        credential = Credential(env[ENV_URL], None, env[ENV_TOKEN])
+    else:
+        try:
+            mode = path.stat().st_mode & 0o777
+        except FileNotFoundError:
+            raise CredentialError(
+                f"no runner credential at {path}; run `autop runner enroll` first"
+            ) from None
+        if mode & 0o077:
+            raise CredentialError(f"{path} must not be readable by others (chmod 600)")
+        data = json.loads(path.read_text())
+        credential = Credential(
+            url=env.get(ENV_URL) or data["url"],
+            runner_id=data.get("runner_id"),
+            token=data["token"],
+        )
+    if process_env:
+        os.environ.pop(ENV_TOKEN, None)
+        os.environ.pop(ENV_ENROLL_TOKEN, None)
+    return credential

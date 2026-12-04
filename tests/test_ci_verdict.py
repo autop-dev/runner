@@ -18,6 +18,22 @@ def test_an_absent_verdict_is_no_verdict_and_no_reason(tmp_path):
     ci_verdict.clear(tmp_path)  # nothing to remove is fine
 
 
+def test_tracked_uses_runner_git_env(tmp_path, monkeypatch):
+    wt = tmp_path / "wt"
+    (wt / ".git").mkdir(parents=True)
+    seen = {}
+    monkeypatch.setattr(ci_verdict.gitenv, "refuse_unsafe_local_config", lambda _: None)
+
+    def run(*args, **kwargs):
+        seen.update(kwargs["env"])
+        return types.SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr(ci_verdict.subprocess, "run", run)
+    assert not ci_verdict.tracked(wt)
+    assert seen["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert seen["GIT_CONFIG_VALUE_1"] == "/dev/null"
+
+
 def test_a_valid_verdict_is_bounded_redacted_and_removed(tmp_path):
     _write(
         tmp_path,

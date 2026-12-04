@@ -72,7 +72,8 @@ Secrets stay in the service environment: `AUTOP_URL`, `AUTOP_RUNNER_ID`,
 
 ## Security boundary
 
-Container mode is the isolated option. The runner process and agent CLIs run
+Container mode is the isolated option. Both setup's generated compose file and
+the checked-in `deploy/compose.yml` run the runner process and agent CLIs
 under separate OS accounts: the runner account owns the runner credential and
 private process state, while the agent account can use only the shared-group
 job socket, clones, and worktrees it needs. The credential is stored in a

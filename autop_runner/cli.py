@@ -40,7 +40,7 @@ import subprocess
 import sys
 from dataclasses import asdict, replace
 
-from autop_runner import __version__, credstore, issues, skills
+from autop_runner import __version__, credstore, gitenv, issues, skills
 from autop_runner.client import Incompatible, PlaneClient, PlaneError, Unauthorized
 from autop_runner.config import ConfigError, RunnerConfig
 from autop_runner.mobile import probe as mobile_probe
@@ -560,13 +560,14 @@ def cmd_run(args, config_path: pathlib.Path) -> int:
         isolation.start(mode, state_dir=config_path.parent)
     except isolation.IsolationError as exc:
         print(f"run: {exc}")
-        return 1
+        return 2 if isinstance(exc, isolation.SharedAccountError) else 1
     disable_core_dumps()
     if mode == "direct-host":
         print(DIRECT_HOST_WARNING, file=sys.stderr)
         logging.getLogger("autop.runner").warning("execution mode: direct-host")
     try:
         cfg = RunnerConfig.load(config_path)
+        gitenv.write_runner_gitconfig(config_path.parent, cfg.repos_dir)
         cred = credstore.load(args.credential_file)
         client = _client(cred.url, cred.token)
     except (ConfigError, credstore.CredentialError, ValueError) as exc:

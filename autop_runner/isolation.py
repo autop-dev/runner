@@ -37,6 +37,16 @@ class IsolationError(RuntimeError):
         super().__init__(f"agent isolation failed at {step}")
 
 
+class SharedAccountError(IsolationError):
+    def __init__(self):
+        self.step = "shared account"
+        RuntimeError.__init__(
+            self,
+            "container cannot separate runner and agent accounts; run `autop runner "
+            "setup` or set AUTOP_ALLOW_SHARED_ACCOUNT=1 to accept the risk",
+        )
+
+
 @dataclass(frozen=True)
 class Isolation:
     mode: str
@@ -183,10 +193,18 @@ def start(
     execution = execution or env.get("AUTOP_EXECUTION", "")
     ids = _account_ids(env) if execution == "container" and os.getuid() == 0 else None
     if ids is None:
+        if execution == "container" and env.get("AUTOP_ALLOW_SHARED_ACCOUNT") != "1":
+            raise SharedAccountError()
         _current = SHARED
         if state_dir is not None:
             _step("record isolation mode", record, state_dir, _current)
-        log.info("agent isolation: shared account")
+        if execution == "container":
+            log.warning(
+                "agent isolation: shared account explicitly allowed by "
+                "AUTOP_ALLOW_SHARED_ACCOUNT=1"
+            )
+        else:
+            log.info("agent isolation: shared account")
         return _current
 
     runner_uid, gid, agent_uid = ids
