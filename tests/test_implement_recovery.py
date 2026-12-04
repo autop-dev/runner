@@ -285,7 +285,9 @@ def test_a_wall_clock_timeout_publishes_existing_commits_as_one_draft(world):
         timeout_attempt=2,
         route={
             "flow": "implement",
-            "timeout_seconds": 4,
+            # Leave enough setup time for the fake agent's Git commit when the
+            # complete suite saturates the machine with xdist workers.
+            "timeout_seconds": 10,
             "full": {"provider": "claude", "model": "opus", "max_turns": 40},
         },
     )

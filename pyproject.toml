@@ -16,11 +16,19 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "pytest>=8",
+  # Parallelism is part of the gate contract; pin the scheduler so a resolver
+  # update cannot silently change how the full suite is distributed.
+  "pytest-xdist==3.8.0",
   "setuptools>=77",
   # Pinned exactly; must equal RUFF_VERSION in .github/workflows/ci.yml
   # (tests/test_lint_config.py asserts they agree).
   "ruff==0.16.0",
 ]
+
+[tool.pytest.ini_options]
+# The suite's large modules vary considerably in runtime. Work stealing keeps
+# every worker useful after its initial queue drains, unlike file grouping.
+addopts = ["-n", "auto", "--dist", "worksteal"]
 
 [project.scripts]
 autop = "autop_runner.cli:main"
