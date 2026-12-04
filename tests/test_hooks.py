@@ -306,7 +306,8 @@ def test_pre_pr_review_guard_keeps_denial_for_an_expired_deadline(tmp_path, elap
         (None, None),
         ("", "600"),
         ("not-an-epoch", "600"),
-        (str(int(time.time()) + 10), "not-a-number"),
+        # Parameter IDs must be identical when xdist workers collect in parallel.
+        ("4102444800", "not-a-number"),
     ],
 )
 def test_pre_pr_review_guard_keeps_ordinary_denial_for_invalid_deadlines(
