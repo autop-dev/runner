@@ -124,6 +124,21 @@ def test_external_transport_is_refused_before_marker_runs(tmp_path):
     assert not marker.exists()
 
 
+def test_external_transport_vcs_is_refused_before_marker_runs(tmp_path):
+    repo = _repo(tmp_path)
+    marker = tmp_path / "external-transport-vcs-ran"
+    program = tmp_path / "external-transport-vcs"
+    program.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    program.chmod(0o755)
+    _git(repo, "config", "protocol.allow", "always")
+    _git(repo, "config", "remote.origin.vcs", "ext")
+    _git(repo, "config", "remote.origin.url", str(program))
+
+    with pytest.raises(gitenv.UnsafeRepositoryConfig):
+        gitops.sh(["git", "push", "origin", "HEAD"], cwd=str(repo))
+    assert not marker.exists()
+
+
 def test_config_read_failure_refuses_before_git(tmp_path, monkeypatch):
     repo = _repo(tmp_path)
     real_read_text = gitenv._read_text

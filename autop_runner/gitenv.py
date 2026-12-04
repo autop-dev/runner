@@ -148,7 +148,7 @@ def _unsafe(key: str, value: str) -> bool:
         return key not in _LFS or value != _LFS[key]
     if key.startswith("alias."):
         return value.lstrip().startswith("!")
-    if key == "protocol.ext.allow":
+    if key in {"protocol.allow", "protocol.ext.allow"}:
         return True
     exact = {
         "core.fsmonitor",
@@ -168,6 +168,12 @@ def _unsafe(key: str, value: str) -> bool:
     parts = key.split(".")
     return (
         key.startswith(("credential.", "include.", "includeif.", "filter."))
+        or (
+            len(parts) >= 3
+            and parts[0] == "remote"
+            and parts[-1] == "vcs"
+            and value.lower() == "ext"
+        )
         or (
             len(parts) >= 3
             and parts[0] == "remote"
