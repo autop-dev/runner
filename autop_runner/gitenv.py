@@ -264,7 +264,9 @@ def _decode_value(raw: str) -> str:
 def _entries(text: str) -> list[tuple[str, str]]:
     logical: list[str] = []
     pending = ""
-    for physical in text.splitlines():
+    # Git recognizes LF and CRLF only. Bare CR and Unicode line separators
+    # remain value content; splitting on them can invent a different section.
+    for physical in text.replace("\r\n", "\n").split("\n"):
         line = pending + physical
         # Comments end at the physical newline, even when their text ends in
         # a backslash. Scan the accumulated value so quotes spanning a real
@@ -297,8 +299,10 @@ def _entries(text: str) -> list[tuple[str, str]]:
             continue
         match = _SECTION.fullmatch(line)
         if match:
+            # In subsection names a backslash quotes the next character
+            # literally (e.g. \t becomes t), unlike value escape decoding.
             subsection = (
-                _decode_value(f'"{match.group(2)}"')
+                re.sub(r"\\(.)", r"\1", match.group(2))
                 if match.group(2) is not None
                 else None
             )
@@ -319,7 +323,9 @@ def _entries(text: str) -> list[tuple[str, str]]:
 
 
 def _read_text(path: pathlib.Path) -> str:
-    return path.read_text(encoding="utf-8")
+    # Universal-newline decoding would turn a bare CR into an invented LF
+    # before _entries can apply Git's physical-line rules.
+    return path.read_text(encoding="utf-8", newline="")
 
 
 def _optional_config(path: pathlib.Path) -> list[tuple[str, str]]:

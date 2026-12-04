@@ -1761,3 +1761,15 @@ token in `Answers`. Rejected: treating an ambient runner token as evidence of
 enrollment, or waiting for the later file-only enrollment check to scrub it,
 because those respectively bypass setup's artifact contract or leak the token
 to Docker children.
+
+### 2026-12-05 — R058: config inspection follows Git line and subsection rules
+
+For spec 095 US4 S15 / FR-012 and constitution II, preserve physical newlines
+when decoding repository config and split only on LF, normalizing CRLF as
+Git does. Bare CR, vertical tab and Unicode separators cannot introduce a
+section boundary. Decode subsection escapes by removing the backslash and
+preserving the following character literally, including trailing whitespace;
+value escape decoding remains separate. This matches Git's `get_next_char`
+and `get_extended_base_var` rules. Rejected: Python's universal newlines,
+`splitlines()` and value decoding for subsection names, because each can
+conceal an executable key or an external transport from pre-Git inspection.

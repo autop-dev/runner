@@ -149,6 +149,98 @@ def test_comments_preserve_quoted_literals_and_real_continuations():
     ]
 
 
+@pytest.mark.parametrize(
+    "separator", ["\v", "\f", "\r", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+)
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("config_name", ["config", "config.worktree"])
+def test_non_git_line_separators_cannot_hide_executable_config(
+    tmp_path, monkeypatch, separator, newline, config_name
+):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    (metadata / config_name).write_bytes(
+        (
+            f"[core]{newline}description=x{separator}[benign]{newline}"
+            f"sshCommand=/secret/ssh{newline}"
+        ).encode()
+    )
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+        gitops.sh(["git", "status"], cwd=str(tmp_path))
+    assert error.value.key == "core.sshCommand"
+    assert "/secret/ssh" not in str(error.value)
+    assert started == []
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_git_newlines_preserve_continuations_and_embedded_carriage_returns(
+    tmp_path, newline
+):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    (metadata / "config").write_bytes(
+        (
+            f"[core]{newline}"
+            f'description = "before\rmiddle\vafter"{newline}'
+            f'[filter "lfs"]{newline}'
+            f"process = git-lfs \\{newline}filter-process{newline}"
+        ).encode()
+    )
+    assert gitenv.unsafe_local_config(tmp_path) is None
+    assert gitenv._optional_config(metadata / "config") == [
+        ("core.description", "before\rmiddle\vafter"),
+        ("filter.lfs.process", "git-lfs filter-process"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("section", "setting", "key"),
+    [
+        (r'protocol "ex\t"', "allow=always", "protocol.ext.allow"),
+        (r'protocol "\e\x\t"', "allow=always", "protocol.ext.allow"),
+        (
+            r'url "ex\t::/program "',
+            "insteadOf=https://example.test/",
+            "url.ext::/program .insteadOf",
+        ),
+        (
+            r'url "ex\t::/program "',
+            "pushInsteadOf=https://example.test/",
+            "url.ext::/program .pushInsteadOf",
+        ),
+    ],
+)
+@pytest.mark.parametrize("config_name", ["config", "config.worktree"])
+def test_subsection_escapes_cannot_hide_external_transport_config(
+    tmp_path, monkeypatch, section, setting, key, config_name
+):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    (metadata / config_name).write_text(f"[{section}]\n{setting}\n")
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+        gitops.sh(["git", "fetch", "origin"], cwd=str(tmp_path))
+    assert error.value.key == key
+    assert setting.split("=", 1)[1] not in str(error.value)
+    assert started == []
+
+
+def test_subsection_escapes_are_literal_and_preserve_whitespace():
+    assert gitenv._entries(
+        r'[remote "Name\n\t\b\"\\\#\; "]'
+        "\n"
+        r'url = "https://example.test/\t\n\b"'
+        "\n"
+        r'[filter "\l\f\s"]'
+        "\n"
+        "process = git-lfs filter-process\n"
+    ) == [
+        ('remote.Namentb"\\#; .url', "https://example.test/\t\n\b"),
+        ("filter.lfs.process", "git-lfs filter-process"),
+    ]
+
+
 def test_external_transport_is_refused_before_marker_runs(tmp_path):
     repo = _repo(tmp_path)
     marker = tmp_path / "external-transport-ran"
