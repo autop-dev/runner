@@ -46,10 +46,13 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-      - run: pip install -e ".[dev]"
-      - run: pytest -q
-      - run: ruff format --check .
-      - run: ruff check . --output-format=github
+      - run: python -m venv .venv
+      - run: .venv/bin/pip install -e ".[dev]"
+      # Keep this invocation identical to AGENTS.md and autop-gates.toml.
+      # pyproject.toml supplies the shared xdist worker configuration.
+      - run: .venv/bin/pytest -v
+      - run: .venv/bin/ruff format --check .
+      - run: .venv/bin/ruff check . --output-format=github
       - name: launchd plist lint
         run: python -c "import plistlib, sys; d = plistlib.load(open('deploy/dev.autop.runner.plist', 'rb')); sys.exit(0 if d.get('Label') else 'plist has no Label')"
 
