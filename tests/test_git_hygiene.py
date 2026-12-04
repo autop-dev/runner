@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 from autop_runner import gitenv
+from autop_runner.executor import gitops
 
 
 def _git(repo: pathlib.Path, *args: str, env=None):
@@ -28,6 +29,17 @@ def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
     _git(repo, "add", "tracked")
     _git(repo, "commit", "-m", "initial")
     return repo
+
+
+def _forbid_subprocess(monkeypatch):
+    started = []
+
+    def unexpected(*args, **kwargs):
+        started.append((args, kwargs))
+        raise AssertionError("git process started")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    return started
 
 
 def test_runner_git_runs_no_fsmonitor_or_hooks(tmp_path):
@@ -87,6 +99,67 @@ def test_unsafe_local_config_refuses_before_git(tmp_path, key, value):
     found = gitenv.unsafe_local_config(repo)
     assert found is not None and found.lower() == key.lower()
     assert value not in f"unsafe repository configuration: {found}"
+
+
+def test_unsafe_local_config_starts_no_git_process(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    _git(repo, "config", "core.sshCommand", "/secret/ssh")
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig, match=r"core\.sshCommand"):
+        gitops.sh(["git", "status"], cwd=str(repo))
+    assert started == []
+
+
+def test_external_transport_is_refused_before_marker_runs(tmp_path):
+    repo = _repo(tmp_path)
+    marker = tmp_path / "external-transport-ran"
+    program = tmp_path / "external-transport"
+    program.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    program.chmod(0o755)
+    _git(repo, "config", "protocol.ext.allow", "always")
+    _git(repo, "remote", "add", "origin", f"ext::{program} %S repo")
+
+    with pytest.raises(gitenv.UnsafeRepositoryConfig):
+        gitops.sh(["git", "push", "origin", "HEAD"], cwd=str(repo))
+    assert not marker.exists()
+
+
+def test_config_read_failure_refuses_before_git(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    real_read_text = gitenv._read_text
+
+    def unreadable(path):
+        if path == repo / ".git" / "config":
+            raise OSError("unreadable")
+        return real_read_text(path)
+
+    monkeypatch.setattr(gitenv, "_read_text", unreadable)
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
+        gitops.sh(["git", "status"], cwd=str(repo))
+    assert raised.value.key == gitenv.INSPECTION_FAILED
+    assert started == []
+
+
+def test_malformed_config_refuses_before_git(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    (repo / ".git" / "config").write_text("[broken\n")
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
+        gitops.sh(["git", "status"], cwd=str(repo))
+    assert raised.value.key == gitenv.INSPECTION_FAILED
+    assert started == []
+
+
+def test_missing_gitdir_refuses_before_git(tmp_path, monkeypatch):
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".git").write_text("gitdir: ../missing\n")
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
+        gitops.sh(["git", "status"], cwd=str(checkout))
+    assert raised.value.key == gitenv.INSPECTION_FAILED
+    assert started == []
 
 
 def test_standard_lfs_filter_is_allowed(tmp_path):

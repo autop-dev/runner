@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import shutil
-import subprocess
+import stat
 from collections.abc import Mapping
 from typing import Any
 
@@ -37,6 +38,12 @@ _LFS = {
     "filter.lfs.process": "git-lfs filter-process",
     "filter.lfs.required": "true",
 }
+INSPECTION_FAILED = "inspection failed"
+_SECTION = re.compile(
+    r"^\[\s*([A-Za-z0-9][A-Za-z0-9.-]*)"
+    r'(?:\s+"((?:\\.|[^"\\])*)")?\s*\]\s*(?:[#;].*)?$'
+)
+_VARIABLE = re.compile(r"^([A-Za-z][A-Za-z0-9-]*)(?:\s*=\s*(.*))?$")
 
 GIT_LOCATION_KEYS = frozenset(
     {
@@ -80,7 +87,7 @@ def write_runner_gitconfig(
     if shutil.which("git-lfs"):
         lines.extend(
             (
-                "[filter \"lfs\"]",
+                '[filter "lfs"]',
                 "\tclean = git-lfs clean -- %f",
                 "\tsmudge = git-lfs smudge -- %f",
                 "\tprocess = git-lfs filter-process",
@@ -141,6 +148,8 @@ def _unsafe(key: str, value: str) -> bool:
         return key not in _LFS or value != _LFS[key]
     if key.startswith("alias."):
         return value.lstrip().startswith("!")
+    if key == "protocol.ext.allow":
+        return True
     exact = {
         "core.fsmonitor",
         "core.hookspath",
@@ -159,37 +168,168 @@ def _unsafe(key: str, value: str) -> bool:
     parts = key.split(".")
     return (
         key.startswith(("credential.", "include.", "includeif.", "filter."))
-        or (len(parts) >= 3 and parts[0] == "diff" and parts[-1] in {"textconv", "command"})
+        or (
+            len(parts) >= 3
+            and parts[0] == "remote"
+            and parts[-1] in {"url", "pushurl"}
+            and value.lower().startswith("ext::")
+        )
+        or (
+            len(parts) >= 3
+            and parts[0] == "url"
+            and parts[-1] in {"insteadof", "pushinsteadof"}
+            and parts[1].lower().startswith("ext::")
+        )
+        or (
+            len(parts) >= 3
+            and parts[0] == "diff"
+            and parts[-1] in {"textconv", "command"}
+        )
         or (len(parts) >= 3 and parts[0] == "merge" and parts[-1] == "driver")
         or (len(parts) >= 3 and parts[0] == "gpg" and parts[-1] == "program")
     )
 
 
-def unsafe_local_config(path: pathlib.Path) -> str | None:
-    """Return the first program-executing local/worktree key, never its value."""
-    if not (pathlib.Path(path) / ".git").exists():
-        return None
-    for scope in ("--local", "--worktree"):
-        try:
-            done = subprocess.run(
-                ["git", "-C", str(path), "config", scope, "--null", "--list"],
-                cwd=None,
-                env=runner_git_env(),
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=30,
+def _decode_value(raw: str) -> str:
+    out: list[str] = []
+    quoted = False
+    escaped = False
+    escapes = {"n": "\n", "t": "\t", "b": "\b", "\\": "\\", '"': '"'}
+    for char in raw.strip():
+        if escaped:
+            if char not in escapes:
+                raise ValueError("invalid git config escape")
+            out.append(escapes[char])
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == '"':
+            quoted = not quoted
+        elif not quoted and char in "#;":
+            break
+        else:
+            out.append(char)
+    if escaped or quoted:
+        raise ValueError("unterminated git config value")
+    return "".join(out).rstrip()
+
+
+def _entries(text: str) -> list[tuple[str, str]]:
+    logical: list[str] = []
+    pending = ""
+    for physical in text.splitlines():
+        line = pending + physical
+        trailing = len(line) - len(line.rstrip("\\"))
+        if trailing % 2:
+            pending = line[:-1]
+            continue
+        logical.append(line)
+        pending = ""
+    if pending:
+        raise ValueError("unterminated git config continuation")
+
+    section: tuple[str, str | None] | None = None
+    entries: list[tuple[str, str]] = []
+    for raw_line in logical:
+        line = raw_line.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        match = _SECTION.fullmatch(line)
+        if match:
+            subsection = (
+                _decode_value(f'"{match.group(2)}"')
+                if match.group(2) is not None
+                else None
             )
-        except (OSError, subprocess.SubprocessError):
+            section = (match.group(1), subsection)
             continue
-        if done.returncode:
-            continue
-        for entry in done.stdout.split("\0"):
-            if not entry:
-                continue
-            key, _, value = entry.partition("\n")
-            if _unsafe(key, value):
-                return key
+        if section is None:
+            raise ValueError("git config variable outside section")
+        match = _VARIABLE.fullmatch(line)
+        if not match:
+            raise ValueError("invalid git config variable")
+        name, raw_value = match.groups()
+        prefix = section[0]
+        if section[1] is not None:
+            prefix += f".{section[1]}"
+        value = raw_value if raw_value is not None else "true"
+        entries.append((f"{prefix}.{name}", _decode_value(value)))
+    return entries
+
+
+def _read_text(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _optional_config(path: pathlib.Path) -> list[tuple[str, str]]:
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return []
+    if not stat.S_ISREG(mode):
+        raise OSError(f"git config is not a regular file: {path}")
+    return _entries(_read_text(path))
+
+
+def _git_dirs(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    marker = path / ".git"
+    mode = marker.stat().st_mode
+    if stat.S_ISDIR(mode):
+        git_dir = marker
+    elif stat.S_ISREG(mode):
+        line = _read_text(marker).strip()
+        if not line.lower().startswith("gitdir:"):
+            raise ValueError("invalid gitdir file")
+        target = line.split(":", 1)[1].strip()
+        if not target or "\n" in target or "\0" in target:
+            raise ValueError("invalid gitdir path")
+        git_dir = pathlib.Path(target)
+        if not git_dir.is_absolute():
+            git_dir = marker.parent / git_dir
+    else:
+        raise OSError(".git is not a file or directory")
+    if not stat.S_ISDIR(git_dir.stat().st_mode):
+        raise OSError("gitdir is not a directory")
+
+    common_dir = git_dir
+    try:
+        common_mode = (git_dir / "commondir").stat().st_mode
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(common_mode):
+            raise OSError("commondir is not a regular file")
+        target = _read_text(git_dir / "commondir").strip()
+        if not target or "\n" in target or "\0" in target:
+            raise ValueError("invalid commondir path")
+        common_dir = pathlib.Path(target)
+        if not common_dir.is_absolute():
+            common_dir = git_dir / common_dir
+        if not stat.S_ISDIR(common_dir.stat().st_mode):
+            raise OSError("common git directory is not a directory")
+    return common_dir, git_dir
+
+
+def unsafe_local_config(path: pathlib.Path) -> str | None:
+    """Inspect config without Git; return the first unsafe key or failure marker."""
+    path = pathlib.Path(path)
+    try:
+        (path / ".git").stat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return INSPECTION_FAILED
+    try:
+        common_dir, git_dir = _git_dirs(path)
+    except (OSError, UnicodeError, ValueError):
+        return INSPECTION_FAILED
+    try:
+        for config_path in (common_dir / "config", git_dir / "config.worktree"):
+            for key, value in _optional_config(config_path):
+                if _unsafe(key, value):
+                    return key
+    except (OSError, UnicodeError, ValueError):
+        return INSPECTION_FAILED
     return None
 
 

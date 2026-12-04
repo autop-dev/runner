@@ -31,8 +31,8 @@ import threading
 import time
 from contextlib import contextmanager
 
-from autop_runner.credentials import broker as credential_broker
 from autop_runner import gitenv
+from autop_runner.credentials import broker as credential_broker
 
 log = logging.getLogger("autop.runner.git")
 

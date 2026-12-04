@@ -158,6 +158,26 @@ def test_outcome_unpacks_as_two_tuple(claude_popen, settings, tmp_path):
     assert ok is True and result == "done"
 
 
+def test_unsafe_repository_config_has_fixed_failure_outcome(
+    monkeypatch, settings, tmp_path
+):
+    from autop_runner.executor import external
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text('[protocol "ext"]\n\tallow = always\n')
+    monkeypatch.setattr(
+        external,
+        "run_external_agent",
+        lambda *args, **kwargs: RunOutcome(True, "done"),
+    )
+
+    outcome = run(settings, tmp_path, provider="codex")
+
+    assert not outcome.ok
+    assert outcome.subtype == "unsafe_repository_configuration"
+    assert outcome.result == "unsafe repository configuration: protocol.ext.allow"
+
+
 def test_max_turns_is_exhausted_not_plain_failure(claude_popen, settings, tmp_path):
     claude_popen(stdout=_MAX_TURNS_EVENT)
     outcome = run(settings, tmp_path, max_turns=50)

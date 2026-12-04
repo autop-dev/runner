@@ -843,7 +843,9 @@ class Helper:
         return True
 
     def _reexec(self) -> NoReturn:
-        credential = credstore.load(isolation_migrate.credential_path(self.spot), env={})
+        credential = credstore.load(
+            isolation_migrate.credential_path(self.spot), env={}
+        )
         selfupdate.reexec(
             ["runner", "helper", "--home", str(self.home)],
             autop=self._record().get("autop") or None,

@@ -1,5 +1,5 @@
-import stat
 import os
+import stat
 
 import pytest
 

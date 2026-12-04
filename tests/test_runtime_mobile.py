@@ -14,6 +14,12 @@ from autop_runner.mobile.probe import Check, Report
 
 
 def settings(tmp_path, capabilities=("mobile-ios", "mobile-android")):
+    # Runtime-mobile tests exercise lease and environment behavior, not SDK
+    # installation. Model the managed SDK as already installed so no test can
+    # fall through to flutter_sdk.ensure's real network clone.
+    flutter = tmp_path / "state/toolchains/flutter/3.24.3/bin/flutter"
+    flutter.parent.mkdir(parents=True)
+    flutter.touch()
     profile = MobileProfile(tmp_path / "android", tmp_path / "java", "3.24.3")
     return RuntimeSettings(
         state_dir=tmp_path / "state",

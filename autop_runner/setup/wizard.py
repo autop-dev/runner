@@ -550,12 +550,8 @@ def _self_update(
         with contextlib.suppress(
             credstore.CredentialError, OSError, ValueError, KeyError, TypeError
         ):
-            credential = credstore.load(
-                isolation_migrate.credential_path(spot), env={}
-            )
-        selfupdate.reexec(
-            [*sys.argv[1:], "--no-self-update"], credential=credential
-        )
+            credential = credstore.load(isolation_migrate.credential_path(spot), env={})
+        selfupdate.reexec([*sys.argv[1:], "--no-self-update"], credential=credential)
     except OSError as exc:
         ask.say(f"setup: could not run the upgraded autop command: {exc}")
         ask.say(f"Run `{_command(answers)} --upgrade --no-self-update` to continue.")

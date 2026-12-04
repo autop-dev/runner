@@ -90,7 +90,9 @@ def test_without_root_or_ids_the_runner_is_unchanged_and_logs_shared(
 
 def test_container_shared_account_refuses_without_opt_in(monkeypatch):
     monkeypatch.setattr(isolation.os, "getuid", lambda: 1000)
-    with pytest.raises(isolation.SharedAccountError, match="autop runner setup") as error:
+    with pytest.raises(
+        isolation.SharedAccountError, match="autop runner setup"
+    ) as error:
         isolation.start("container", {})
     assert "AUTOP_ALLOW_SHARED_ACCOUNT" in str(error.value)
 
@@ -98,9 +100,10 @@ def test_container_shared_account_refuses_without_opt_in(monkeypatch):
 def test_opt_in_starts_with_warning(monkeypatch, caplog):
     caplog.set_level(logging.WARNING, logger="autop.runner")
     monkeypatch.setattr(isolation.os, "getuid", lambda: 1000)
-    assert isolation.start(
-        "container", {"AUTOP_ALLOW_SHARED_ACCOUNT": "1"}
-    ) == isolation.SHARED
+    assert (
+        isolation.start("container", {"AUTOP_ALLOW_SHARED_ACCOUNT": "1"})
+        == isolation.SHARED
+    )
     assert "shared account explicitly allowed" in caplog.text
 
 
