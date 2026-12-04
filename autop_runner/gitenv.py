@@ -266,6 +266,20 @@ def _entries(text: str) -> list[tuple[str, str]]:
     pending = ""
     for physical in text.splitlines():
         line = pending + physical
+        # Comments end at the physical newline, even when their text ends in
+        # a backslash. Scan the accumulated value so quotes spanning a real
+        # continuation still protect literal comment characters.
+        quoted = escaped = False
+        for index, char in enumerate(line):
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = not quoted
+            elif not quoted and char in "#;":
+                line = line[:index]
+                break
         trailing = len(line) - len(line.rstrip("\\"))
         if trailing % 2:
             pending = line[:-1]

@@ -112,6 +112,43 @@ def test_unsafe_local_config_starts_no_git_process(tmp_path, monkeypatch):
     assert started == []
 
 
+@pytest.mark.parametrize("comment", ["#", ";"])
+@pytest.mark.parametrize("prefix", ["", 'description = "safe #; value" ', "[core] "])
+@pytest.mark.parametrize("config_name", ["config", "config.worktree"])
+def test_comment_backslash_cannot_hide_executable_config(
+    tmp_path, monkeypatch, comment, prefix, config_name
+):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    (metadata / config_name).write_text(
+        f"[core]\n{prefix}{comment} ignored \\\nsshCommand = /secret/ssh\n"
+    )
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+        gitops.sh(["git", "status"], cwd=str(tmp_path))
+    assert error.value.key == "core.sshCommand"
+    assert "/secret/ssh" not in str(error.value)
+    assert started == []
+
+
+def test_comments_preserve_quoted_literals_and_real_continuations():
+    assert gitenv._entries(
+        '[remote "origin#;name"]\n'
+        'url = "https://example.test/\\\n'
+        'repo#;fragment" # ignored \\\n'
+        "[core]\n"
+        'description = "escaped \\"#; quote" ; ignored \\\n'
+        '[filter "lfs"]\n'
+        "process = git-lfs \\\nfilter-process ; ignored \\\n"
+        "required = true\n"
+    ) == [
+        ("remote.origin#;name.url", "https://example.test/repo#;fragment"),
+        ("core.description", 'escaped "#; quote'),
+        ("filter.lfs.process", "git-lfs filter-process"),
+        ("filter.lfs.required", "true"),
+    ]
+
+
 def test_external_transport_is_refused_before_marker_runs(tmp_path):
     repo = _repo(tmp_path)
     marker = tmp_path / "external-transport-ran"

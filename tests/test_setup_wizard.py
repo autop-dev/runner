@@ -3642,6 +3642,84 @@ def test_upgrade_runs_the_installer_then_reexecs_with_no_self_update(
     assert not any("autop_enroll" in " ".join(argv) for argv, _ in execs)
 
 
+def test_setup_reexec_scrubs_handoff_before_children(machine, monkeypatch, capsys):
+    assert (
+        wizard.run_setup(answers(machine), run=machine["run"], sleep=lambda _s: None)
+        == 0
+    )
+    original_credential = wizard.credstore.load(spot_of(machine).credential, env={})
+    original_reexec = wizard.selfupdate.reexec
+    run, _ = _installers(machine, monkeypatch)
+    handoff = {}
+
+    def execve(path, argv, env):
+        assert argv[1:3] == ["runner", "setup"]
+        handoff.update(env)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(
+        wizard.selfupdate,
+        "reexec",
+        functools.partial(original_reexec, autop="/new/bin/autop", execve=execve),
+    )
+    monkeypatch.setattr(sys, "argv", ["autop", "runner", "setup", "--upgrade"])
+    given = answers(machine, token=None, upgrade=True)
+    with pytest.raises(SystemExit):
+        wizard.run_setup(given, run=run, sleep=lambda _s: None)
+    assert handoff["AUTOP_RUNNER_TOKEN"] == original_credential.token
+    monkeypatch.setenv("AUTOP_RUNNER_TOKEN", handoff["AUTOP_RUNNER_TOKEN"])
+    monkeypatch.setenv("AUTOP_URL", handoff["AUTOP_URL"])
+    monkeypatch.setenv("AUTOP_ENROLL_TOKEN", "spent-enrollment-token")
+    machine["calls"].clear()
+    machine["plane"].requests.clear()
+
+    def checked_run(argv, **kwargs):
+        for env in (os.environ, kwargs.get("env") or os.environ):
+            assert "AUTOP_RUNNER_TOKEN" not in env
+            assert "AUTOP_ENROLL_TOKEN" not in env
+        return machine["run"](argv, **kwargs)
+
+    assert (
+        wizard.run_setup(
+            dataclasses.replace(given, no_self_update=True),
+            run=checked_run,
+            sleep=lambda _s: None,
+        )
+        == 0
+    )
+    assert any(argv[:2] == ["docker", "version"] for argv in _argvs(machine))
+    assert "AUTOP_RUNNER_TOKEN" not in os.environ
+    assert "AUTOP_ENROLL_TOKEN" not in os.environ
+    credential = wizard.credstore.load(spot_of(machine).credential, env={})
+    assert credential == original_credential
+    assert machine["plane"].requests == []  # no second enrollment or token read
+    client = wizard._client(credential.url, credential.token)
+    try:
+        assert client.control_state() == {"state": None}
+    finally:
+        client.close()
+    assert machine["plane"].auth_headers[-1] == f"Bearer {credential.token}"
+    assert credential.token not in capsys.readouterr().out
+
+
+def test_setup_scrubs_environment_without_losing_enrollment_answer(
+    machine, monkeypatch
+):
+    monkeypatch.setenv("AUTOP_RUNNER_TOKEN", "unrelated-runner-token")
+    monkeypatch.setenv("AUTOP_ENROLL_TOKEN", ENROLL)
+    given = answers(machine, token=os.environ["AUTOP_ENROLL_TOKEN"])
+
+    def checked_run(argv, **kwargs):
+        env = kwargs.get("env") or os.environ
+        assert "AUTOP_RUNNER_TOKEN" not in env
+        assert "AUTOP_ENROLL_TOKEN" not in env
+        return machine["run"](argv, **kwargs)
+
+    assert wizard.run_setup(given, run=checked_run, sleep=lambda _s: None) == 0
+    assert spot_of(machine).credential.is_file()
+    assert any(path == "/register" for path, _ in machine["plane"].requests)
+
+
 def test_a_version_mismatch_after_reexec_exits_1_before_preflight(
     machine, monkeypatch, capsys
 ):

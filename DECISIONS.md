@@ -1748,3 +1748,16 @@ reporting a retryable setup/runtime failure, silently failing open, or only
 logging the key, because none fulfills the job outcome contract. No wire
 fields, protocol range, provider credential handling or agent Git settings
 change.
+
+### 2026-12-05 — R057: comments end before Git continuations; setup scrubs re-exec tokens
+
+For spec 095 FR-012, strip unquoted Git config comments before joining
+continuations, preserving quoted comment characters and escaped quotes.
+A comment's trailing backslash must never hide the next executable key.
+For FR-013, setup discards the self-update credential's environment copy at
+entry, before installer detection or preflight. Its existing credential file
+remains the enrollment record, and the CLI has already captured an enrollment
+token in `Answers`. Rejected: treating an ambient runner token as evidence of
+enrollment, or waiting for the later file-only enrollment check to scrub it,
+because those respectively bypass setup's artifact contract or leak the token
+to Docker children.
