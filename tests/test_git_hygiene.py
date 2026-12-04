@@ -90,6 +90,8 @@ def test_runner_git_runs_no_fsmonitor_or_hooks(tmp_path):
         ("gpg.program", "/secret/gpg"),
         ("gpg.ssh.program", "/secret/gpg"),
         ("uploadpack.packObjectsHook", "/secret/hook"),
+        ("remote.origin.uploadpack", "/secret/upload"),
+        ("remote.origin.receivepack", "/secret/receive"),
         ("alias.demo", "!/secret/alias"),
     ],
 )
@@ -207,3 +209,74 @@ def test_runner_git_env_has_no_runner_credential():
     assert env["GIT_CONFIG_KEY_0"] == "credential.helper"
     assert env["GIT_CONFIG_KEY_1"] == "core.fsmonitor"
     assert env["GIT_CONFIG_KEY_2"] == "core.hooksPath"
+
+
+@pytest.mark.parametrize(
+    "key,command", [("uploadpack", "fetch"), ("receivepack", "push")]
+)
+@pytest.mark.parametrize("worktree", [False, True])
+def test_transport_commands_refused_without_starting_git(
+    tmp_path, monkeypatch, key, command, worktree
+):
+    repo = tmp_path / "repo"
+    metadata = repo / ".git"
+    metadata.mkdir(parents=True)
+    (metadata / "config").write_text('[remote "origin"]\nurl = /local/remote\n')
+    target = metadata / ("config.worktree" if worktree else "config")
+    with target.open("a") as stream:
+        stream.write(f'[remote "origin"]\n{key} = /secret/program\n')
+    started = _forbid_subprocess(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+        gitops.sh(["git", command, "origin"], cwd=str(repo))
+    assert str(error.value) == f"unsafe repository configuration: remote.origin.{key}"
+    assert started == []
+
+
+def test_global_config_ignores_agent_writable_state_and_tmpdir(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    state.mkdir(mode=0o777)
+    (state / "runner.gitconfig").write_text("[include]\npath = /secret/config\n")
+    monkeypatch.setenv("HOME", str(state))
+    monkeypatch.setenv("TMPDIR", str(state))
+    path = gitenv.write_runner_gitconfig(tmp_path / "repos")
+    assert path.parent.parent == pathlib.Path("/tmp").resolve()
+    assert path.stat().st_uid == os.getuid()
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert "include" not in path.read_text()
+    assert gitenv.runner_git_env()["GIT_CONFIG_GLOBAL"] == str(path)
+
+
+@pytest.mark.parametrize("target", ["file", "directory", "symlink"])
+def test_global_config_refuses_changed_permissions_or_symlinks(
+    tmp_path, monkeypatch, target
+):
+    path = gitenv.write_runner_gitconfig()
+    # Restore a usable config even if the assertion fails, for later tests.
+    try:
+        if target == "symlink":
+            path.unlink()
+            path.symlink_to(tmp_path / "agent-config")
+        else:
+            (path if target == "file" else path.parent).chmod(0o777)
+        with pytest.raises(ValueError, match="not private"):
+            gitenv.runner_git_env()
+    finally:
+        gitenv.write_runner_gitconfig()
+
+
+def test_safe_directory_covers_mounted_clones_and_worktrees_only(tmp_path):
+    # Git's ownership test switch exercises safe.directory without chown/root.
+    repos = tmp_path / 'repos # "mounted"'
+    repos.mkdir()
+    repo = _repo(repos)
+    worktree = repos / "repo--feature"
+    _git(repo, "worktree", "add", "-b", "feature", str(worktree))
+    outside = _repo(tmp_path)
+    gitenv.write_runner_gitconfig(repos)
+    env = gitenv.runner_git_env({**os.environ, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"})
+    for checkout in (repo, worktree):
+        assert _git(checkout, "status", "--porcelain", env=env).stdout == ""
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _git(outside, "status", "--porcelain", env=env)
+    assert "dubious ownership" in error.value.stderr

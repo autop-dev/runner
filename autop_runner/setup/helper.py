@@ -345,6 +345,16 @@ class Helper:
         meminfo: pathlib.Path = load.MEMINFO,
     ):
         self.spot, self.home = spot, home
+        # Consume the explicit self-update handoff before recovery, Docker,
+        # hygiene or the wizard can start a child. Ordinary starts still
+        # reload the on-disk credential for each request.
+        self._handoff = (
+            credstore.load(isolation_migrate.credential_path(spot))
+            if os.environ.pop(selfupdate.HELPER_HANDOFF, None) == "1"
+            else None
+        )
+        os.environ.pop(credstore.ENV_TOKEN, None)
+        os.environ.pop(credstore.ENV_ENROLL_TOKEN, None)
         self.run, self.client, self.sleep, self.clock = run, client, sleep, clock
         self.wizard, self.killpg = wizard, killpg
         self.execv, self.log = execv, log
@@ -843,7 +853,7 @@ class Helper:
         return True
 
     def _reexec(self) -> NoReturn:
-        credential = credstore.load(
+        credential = self._handoff or credstore.load(
             isolation_migrate.credential_path(self.spot), env={}
         )
         selfupdate.reexec(
@@ -867,7 +877,9 @@ class Helper:
         return __version__
 
     def _plane(self, **options: Any) -> Any:
-        cred = credstore.load(isolation_migrate.credential_path(self.spot), env={})
+        cred = self._handoff or credstore.load(
+            isolation_migrate.credential_path(self.spot), env={}
+        )
         return self.client(cred.url, cred.token, **options)
 
     def _ask(self, seconds: float, ask: Callable[[Any], Any]) -> Any:
@@ -889,6 +901,8 @@ class Helper:
         secrets by the patterns the runner redacts events with (FR-029)."""
         credential_path = isolation_migrate.credential_path(self.spot)
         extra = [str(self.spot.credential), str(credential_path)]
+        if self._handoff is not None:
+            extra.append(self._handoff.token)
         with contextlib.suppress(
             credstore.CredentialError, OSError, ValueError, KeyError, TypeError
         ):

@@ -914,11 +914,18 @@ def test_helper_world_isolates_direct_host_service_lookup(world):
 
 def test_a_safe_upgrade_backs_up_reports_started_runs_the_wizard_and_reexecs_on_success(
     world,
+    monkeypatch,
 ):
+    monkeypatch.setenv(helper.selfupdate.HELPER_HANDOFF, "1")
+    monkeypatch.setenv(credstore.ENV_TOKEN, TOKEN)
+    monkeypatch.setenv(credstore.ENV_URL, "https://api.autop.test")
+    monkeypatch.setenv(credstore.ENV_ENROLL_TOKEN, "enrollment-secret")
     compose, backup = pin(world), world.host_state / helper.BACKUP
     seen: list[tuple] = []
 
     def wizard(argv):
+        assert credstore.ENV_TOKEN not in os.environ
+        assert credstore.ENV_ENROLL_TOKEN not in os.environ
         seen.append(((world.state / helper.MARKER).exists(), backup.read_bytes()))
         # The wizard runs holding the lock that marks it alive.
         probe = os.open(world.host_state / helper.WIZARD, os.O_RDONLY)
@@ -947,6 +954,9 @@ def test_a_safe_upgrade_backs_up_reports_started_runs_the_wizard_and_reexecs_on_
         ["/x/autop", *SETUP, "--home", home]
     ]
     env = host.setup_kwargs.pop("env")
+    assert credstore.ENV_TOKEN not in env
+    assert credstore.ENV_ENROLL_TOKEN not in env
+    assert helper.selfupdate.HELPER_HANDOFF not in env
     assert env[helper.UNATTENDED] == "1"  # the wizard leaves the service loaded
     assert isinstance(host.setup_kwargs.pop("hold"), int)
     assert host.setup_kwargs == {"timeout": 1800}
@@ -962,6 +972,39 @@ def test_a_safe_upgrade_backs_up_reports_started_runs_the_wizard_and_reexecs_on_
     assert record["previous"] == {"version": "0.2.2", "image": IMAGE}
     assert (world.host_state / helper.HELPER).stat().st_mode & 0o777 == 0o600
     assert execs == [("/y/autop", ["/y/autop", "runner", "helper", "--home", home])]
+
+
+def test_helper_consumes_reexec_handoff_before_docker(world, monkeypatch):
+    from autop_runner.setup import selfupdate
+
+    captured = []
+    credential = credstore.Credential("https://api.autop.test", "r-1", "handoff-secret")
+    with pytest.raises(SystemExit):
+        selfupdate.reexec(
+            ["runner", "helper", "--home", str(world.state.parent)],
+            autop="/x/autop",
+            credential=credential,
+            execve=lambda path, argv, env: captured.append(env),
+        )
+    env = captured[0]
+    for name in (credstore.ENV_TOKEN, credstore.ENV_URL, selfupdate.HELPER_HANDOFF):
+        monkeypatch.setenv(name, env[name])
+    monkeypatch.setenv(credstore.ENV_ENROLL_TOKEN, "enrollment-secret")
+    children = []
+
+    def child(argv):
+        children.append(argv)
+        assert credstore.ENV_TOKEN not in os.environ
+        assert credstore.ENV_ENROLL_TOKEN not in os.environ
+        assert selfupdate.HELPER_HANDOFF not in os.environ
+
+    mark(world)
+    plane = Plane(replies=[RUNNING])
+    the = make(world, Docker(on_call=child), plane)
+    assert the.once() == "succeeded"
+    assert children
+    assert set(plane.tokens) == {credential.token}
+    assert credential.token not in the._scrub(f"failure {credential.token}")
 
 
 def test_manual_cleanup_during_upgrade_preserves_the_new_rollback_image(world):

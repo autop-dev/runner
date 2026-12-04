@@ -480,6 +480,16 @@ def report(
 
 
 def cmd_enroll(args, config_path: pathlib.Path) -> int:
+    # Compose starts as root with only SETUID/SETGID. Enter the configured
+    # account before reading its 0700 state or writing its 0600 credential.
+    if execution_mode() == "container" and os.getuid() == 0:
+        from autop_runner import isolation
+
+        try:
+            isolation.start("container")
+        except isolation.IsolationError as exc:
+            print(f"enroll: {exc}")
+            return 2 if isinstance(exc, isolation.SharedAccountError) else 1
     url = args.url or os.environ.get(ENV_URL)
     if not url:
         print(f"enroll: pass --url or set {ENV_URL}")
@@ -567,7 +577,7 @@ def cmd_run(args, config_path: pathlib.Path) -> int:
         logging.getLogger("autop.runner").warning("execution mode: direct-host")
     try:
         cfg = RunnerConfig.load(config_path)
-        gitenv.write_runner_gitconfig(config_path.parent, cfg.repos_dir)
+        gitenv.write_runner_gitconfig(cfg.repos_dir)
         cred = credstore.load(args.credential_file)
         client = _client(cred.url, cred.token)
     except (ConfigError, credstore.CredentialError, ValueError) as exc:

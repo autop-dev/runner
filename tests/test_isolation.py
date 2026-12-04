@@ -97,6 +97,22 @@ def test_container_shared_account_refuses_without_opt_in(monkeypatch):
     assert "AUTOP_ALLOW_SHARED_ACCOUNT" in str(error.value)
 
 
+@pytest.mark.parametrize("allowed", [False, True])
+def test_equal_account_uids_never_claim_separate_isolation(
+    monkeypatch, caplog, allowed
+):
+    monkeypatch.setattr(isolation.os, "getuid", lambda: 0)
+    env = {**IDS, "AUTOP_AGENT_UID": IDS["AUTOP_RUNNER_UID"]}
+    if allowed:
+        env["AUTOP_ALLOW_SHARED_ACCOUNT"] = "1"
+        assert isolation.start("container", env) == isolation.SHARED
+        assert "shared account explicitly allowed" in caplog.text
+    else:
+        with pytest.raises(isolation.SharedAccountError):
+            isolation.start("container", env)
+    assert "separate account" not in caplog.text
+
+
 def test_opt_in_starts_with_warning(monkeypatch, caplog):
     caplog.set_level(logging.WARNING, logger="autop.runner")
     monkeypatch.setattr(isolation.os, "getuid", lambda: 1000)

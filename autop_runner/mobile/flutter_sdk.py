@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import tomllib
 
+from autop_runner import gitenv
 from autop_runner.config import MobileProfile
 
 FLUTTER_REPOSITORY = "https://github.com/flutter/flutter.git"
@@ -78,6 +79,7 @@ def ensure(
     parent = root / "flutter"
     destination = parent / version
     if (destination / "bin/flutter").is_file():
+        gitenv.refuse_unsafe_local_config(destination)
         return destination
     temporary: pathlib.Path | None = None
     options = {
@@ -85,6 +87,7 @@ def ensure(
         "text": True,
         "check": True,
         "timeout": INSTALL_TIMEOUT_SECONDS,
+        "env": gitenv.runner_git_env(),
     }
     try:
         parent.mkdir(parents=True, exist_ok=True)
@@ -102,6 +105,7 @@ def ensure(
             ],
             **options,
         )
+        gitenv.refuse_unsafe_local_config(temporary)
         run(
             [str(temporary / "bin/flutter"), "--version", "--suppress-analytics"],
             **options,

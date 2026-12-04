@@ -192,6 +192,9 @@ def start(
     env = os.environ if env is None else env
     execution = execution or env.get("AUTOP_EXECUTION", "")
     ids = _account_ids(env) if execution == "container" and os.getuid() == 0 else None
+    if ids is not None and ids[0] == ids[2]:
+        # Equal UIDs are the same security principal, whatever their names.
+        ids = None
     if ids is None:
         if execution == "container" and env.get("AUTOP_ALLOW_SHARED_ACCOUNT") != "1":
             raise SharedAccountError()

@@ -192,6 +192,57 @@ def test_enroll_saves_the_credential_0600_and_never_prints_it(
     assert main(argv) == 4
 
 
+def test_container_enrollment_enters_runner_account_before_state_access(
+    plane, config_file, tmp_path, monkeypatch
+):
+    from tests.fakeplane import ENROLL
+
+    monkeypatch.setenv("AUTOP_EXECUTION", "container")
+    monkeypatch.setenv("AUTOP_ENROLL_TOKEN", ENROLL)
+    entered = []
+    # Only the CLI's root check is mocked; restore getuid when it enters
+    # isolation so private config ownership checks see the real test user.
+    getuid = cli.os.getuid
+    monkeypatch.setattr(cli.os, "getuid", lambda: 0)
+
+    def start(mode):
+        entered.append(mode)
+        monkeypatch.setattr(cli.os, "getuid", getuid)
+
+    monkeypatch.setattr(isolation, "start", start)
+    load = RunnerConfig.load
+
+    def config_load(path):
+        assert entered == ["container"]
+        return load(path)
+
+    monkeypatch.setattr(RunnerConfig, "load", config_load)
+    save = credstore.save
+
+    def credential_save(path, cred):
+        assert entered == ["container"]
+        save(path, cred)
+
+    monkeypatch.setattr(credstore, "save", credential_save)
+    cred = tmp_path / "runner-owned" / "credential.json"
+    assert (
+        main(
+            [
+                "runner",
+                "enroll",
+                "--config",
+                str(config_file),
+                "--url",
+                "https://api.autop.test",
+                "--credential-file",
+                str(cred),
+            ]
+        )
+        == 0
+    )
+    assert stat.S_IMODE(cred.stat().st_mode) == 0o600
+
+
 def test_enroll_rejects_non_tokens_and_plain_http(
     config_file, tmp_path, capsys, monkeypatch
 ):

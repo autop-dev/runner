@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from autop_runner import gitenv
 from autop_runner.client import (
     Incompatible,
     PlaneClient,
@@ -113,6 +114,28 @@ def test_requested_failure_is_reported_as_failure():
     job = plane.add_job(duration_seconds=0, fail=True)
     worker(plane).run(max_jobs=1)
     assert plane.terminal[f"att-{job}"]["action"] == "fail"
+
+
+def test_unsafe_repository_refusal_reports_fixed_reason_and_key(tmp_path):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    (metadata / "config").write_text(
+        '[remote "origin"]\nuploadpack = /secret/program\n'
+    )
+
+    def refuse(session):
+        gitenv.refuse_unsafe_local_config(tmp_path)
+        raise AssertionError("unsafe checkout reached executor")
+
+    plane = FakePlane()
+    job = plane.add_job(kind="implement")
+    worker(plane, executors={"implement": refuse}).run(max_jobs=1)
+    report = plane.terminal[f"att-{job}"]
+    assert report["action"] == "fail"
+    assert report["outcome"] == {
+        "reason": "unsafe repository configuration: remote.origin.uploadpack",
+        "runner_name": "mini",
+    }
 
 
 def test_unknown_kind_is_abandoned_effect_free():

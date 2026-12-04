@@ -23,6 +23,7 @@ from autop_runner.credstore import ENV_TOKEN, ENV_URL, Credential
 from autop_runner.setup.layout import ROOT
 
 PACKAGE = "autop-runner"
+HELPER_HANDOFF = "AUTOP_HELPER_REEXEC"
 # `install.sh`'s fallback when neither uv nor pipx is on the machine.
 VENV = ROOT / "venv"
 # What an operator runs by hand when no installer owns the package.
@@ -161,5 +162,7 @@ def reexec(
         child_env = dict(os.environ)
         child_env[ENV_URL] = credential.url
         child_env[ENV_TOKEN] = credential.token
+        if list(argv[:2]) == ["runner", "helper"]:
+            child_env[HELPER_HANDOFF] = "1"
         execve(path, child_argv, child_env)
     raise SystemExit(f"could not re-execute {path}")

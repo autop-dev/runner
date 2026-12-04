@@ -62,6 +62,46 @@ def test_clone_copy_marker_and_fast_forward(repository):
     )
 
 
+def test_skills_git_scrubs_credentials_and_hardens_environment(monkeypatch):
+    monkeypatch.setenv("AUTOP_RUNNER_TOKEN", "runner-secret")
+    monkeypatch.setenv("AUTOP_ENROLL_TOKEN", "enroll-secret")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/agent/config")
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(kwargs["env"])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    skills._git("clone", "--", skills.REPOSITORY, "/destination")
+    env = calls[0]
+    assert "AUTOP_RUNNER_TOKEN" not in env
+    assert "AUTOP_ENROLL_TOKEN" not in env
+    assert env["GIT_CONFIG_GLOBAL"] != "/agent/config"
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert env["GIT_CONFIG_VALUE_0"] == "false"
+    assert env["GIT_CONFIG_VALUE_1"] == "/dev/null"
+
+
+def test_skills_refuses_unsafe_reused_clone_before_git(tmp_path, monkeypatch):
+    source = tmp_path / "checkout"
+    (source / ".git").mkdir(parents=True)
+    (source / ".git/config").write_text(
+        '[remote "origin"]\nuploadpack = /secret/program\n'
+    )
+    monkeypatch.setattr(skills, "SOURCE", source)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("unsafe checkout started Git")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    messages = []
+    assert skills.install([tmp_path / "dest"], out=messages.append) == 1
+    assert messages == [
+        "skills install failed: unsafe repository configuration: remote.origin.uploadpack"
+    ]
+
+
 @pytest.mark.parametrize("kind", ["directory", "symlink", "broken_symlink", "file"])
 def test_never_overwrite_foreign_target(repository, kind):
     _, dest = repository

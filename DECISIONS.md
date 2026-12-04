@@ -1719,3 +1719,17 @@ or replace runner-owned `bin` and `git-core` directories. Rejected: relying
 on the shim directories' `0750` modes beneath a group-writable parent,
 because replacement permission is controlled by that parent. Shared-account
 modes remain unchanged.
+
+### 2026-12-05 — R055: trusted Git configuration stays outside state mounts
+
+For spec 095 US4 / FR-010, replace the plan's state-directory global Git
+config with a fresh runner-owned 0700 directory under verified root-owned
+`/tmp`, containing a 0600 config. Ignore `TMPDIR` and verify ownership, type
+and permissions before using the file. The documented Docker Desktop state
+bind mount does not enforce the account boundary, so tightening permissions
+on that mount is insufficient. Trust the configured repository root and its
+descendants for mounted clones and sibling worktrees, without a global `*`
+ownership exception. Refuse `remote.*.uploadpack` and `receivepack` as
+executable transport overrides under constitution II, alongside FR-012's
+listed executable keys. These are runner-side changes; agent Git semantics
+and the wire protocol are unchanged.

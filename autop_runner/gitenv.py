@@ -26,11 +26,15 @@ import pathlib
 import re
 import shutil
 import stat
+import tempfile
+import threading
 from collections.abc import Mapping
 from typing import Any
 
 RUNNER_CREDENTIAL_KEYS = frozenset({"AUTOP_RUNNER_TOKEN", "AUTOP_ENROLL_TOKEN"})
-RUNNER_GITCONFIG = pathlib.Path("~/.autop/runner.gitconfig").expanduser()
+RUNNER_GITCONFIG: pathlib.Path | None = None
+_config_dir: tempfile.TemporaryDirectory | None = None
+_config_lock = threading.RLock()
 HARDENING = (("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"))
 _LFS = {
     "filter.lfs.clean": "git-lfs clean -- %f",
@@ -75,15 +79,48 @@ def scrub(env: Mapping[str, str]) -> dict[str, str]:
     return out
 
 
-def write_runner_gitconfig(
-    state_dir: pathlib.Path, repos_dir: pathlib.Path | None = None
-) -> pathlib.Path:
-    """Write the runner-owned global config outside agent-writable checkouts."""
-    path = pathlib.Path(state_dir) / "runner.gitconfig"
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+def _private_config(path: pathlib.Path) -> None:
+    for item, mode in ((path.parent, 0o700), (path, 0o600)):
+        info = item.lstat()
+        expected_type = stat.S_ISDIR if item == path.parent else stat.S_ISREG
+        if (
+            info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != mode
+            or not expected_type(info.st_mode)
+        ):
+            raise ValueError("runner git configuration is not private")
+
+
+def write_runner_gitconfig(repos_dir: pathlib.Path | None = None) -> pathlib.Path:
+    """Use private ephemeral storage, never bind-mounted state or TMPDIR."""
+    global RUNNER_GITCONFIG, _config_dir
+    with _config_lock:
+        # /tmp is container-local even on Docker Desktop. Resolve macOS's
+        # /tmp symlink, then verify every ancestor is controlled by root.
+        root = pathlib.Path("/tmp").resolve()
+        for parent in (root, *root.parents):
+            info = parent.stat()
+            if info.st_uid != 0 or (
+                info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX
+            ):
+                raise ValueError("runner git configuration needs a trusted /tmp")
+        private = tempfile.TemporaryDirectory(prefix="autop-git-", dir=root)
+        path = pathlib.Path(private.name) / "runner.gitconfig"
+        _write_config(path, repos_dir)
+        _private_config(path)
+        _config_dir = private
+        RUNNER_GITCONFIG = path
+        return path
+
+
+def _write_config(path: pathlib.Path, repos_dir: pathlib.Path | None) -> None:
     lines = []
     if repos_dir is not None:
-        lines.extend(("[safe]", f"\tdirectory = {repos_dir}"))
+        # Git's /* suffix includes clones and sibling worktrees below the
+        # configured checkout root; trusting the root alone does not.
+        root = str(repos_dir.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+        root = root.replace("\n", "\\n").replace("\t", "\\t")
+        lines.extend(("[safe]", f'\tdirectory = "{root}"', f'\tdirectory = "{root}/*"'))
     if shutil.which("git-lfs"):
         lines.extend(
             (
@@ -95,15 +132,9 @@ def write_runner_gitconfig(
             )
         )
     text = "\n".join(lines) + ("\n" if lines else "")
-    temporary = path.with_suffix(".tmp")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as stream:
         stream.write(text)
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
-    global RUNNER_GITCONFIG
-    RUNNER_GITCONFIG = path
-    return path
 
 
 def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -132,7 +163,12 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     for key in RUNNER_CREDENTIAL_KEYS:
         env.pop(key, None)
     env["GIT_CONFIG_NOSYSTEM"] = "1"
-    env["GIT_CONFIG_GLOBAL"] = str(RUNNER_GITCONFIG)
+    with _config_lock:
+        if RUNNER_GITCONFIG is None:
+            write_runner_gitconfig()
+        assert RUNNER_GITCONFIG is not None
+        _private_config(RUNNER_GITCONFIG)
+        env["GIT_CONFIG_GLOBAL"] = str(RUNNER_GITCONFIG)
     config = [(k, v) for k, v in existing if k is not None and v is not None]
     config.extend(HARDENING)
     env["GIT_CONFIG_COUNT"] = str(len(config))
@@ -168,6 +204,11 @@ def _unsafe(key: str, value: str) -> bool:
     parts = key.split(".")
     return (
         key.startswith(("credential.", "include.", "includeif.", "filter."))
+        or (
+            len(parts) >= 3
+            and parts[0] == "remote"
+            and parts[-1] in {"uploadpack", "receivepack"}
+        )
         or (
             len(parts) >= 3
             and parts[0] == "remote"
