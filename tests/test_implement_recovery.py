@@ -315,15 +315,15 @@ def test_pytest_gate_recovery_preserves_and_opens_an_unready_draft(world, tmp_pa
     wt = world.clone.parent / "app--feat-issue-7"
     git(world.clone, "worktree", "add", "-q", "-b", BRANCH, str(wt), "origin/main")
     (wt / "wip.py").write_text("wip\n")
+    # This direct recovery call has no broker/job environment. Ambient identity
+    # variables are scrubbed, so give the disposable repo its own identity.
+    git(wt, "config", "user.name", "r")
+    git(wt, "config", "user.email", "r@r")
     world.gh()
     env = {
         "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "GH_STATE": str(tmp_path / "gh.json"),
         "HOME": str(tmp_path),
-        "GIT_AUTHOR_NAME": "r",
-        "GIT_AUTHOR_EMAIL": "r@r",
-        "GIT_COMMITTER_NAME": "r",
-        "GIT_COMMITTER_EMAIL": "r@r",
     }
     outcome, pr, saved = recovery.recover_pytest_gate_timeout(
         "acme/app",
@@ -345,6 +345,9 @@ def test_pytest_gate_recovery_preserves_and_opens_an_unready_draft(world, tmp_pa
     assert "not ready for review" in note[note.index("--body") + 1]
     assert git(world.origin, "log", "-1", "--format=%s", BRANCH).startswith(
         "chore(wip): preserve unpublished work for #7"
+    )
+    assert git(world.origin, "log", "-1", "--format=%an <%ae>|%cn <%ce>", BRANCH) == (
+        "r <r@r>|r <r@r>"
     )
 
 
