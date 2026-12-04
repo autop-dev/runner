@@ -40,6 +40,7 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import (
     credential_check,
@@ -380,6 +381,8 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
                 completion_after = None
     except gitops.WorktreeBusyError:
         raise
+    except gitenv.UnsafeRepositoryConfig:
+        raise
     except Exception as exc:  # noqa: BLE001 — leave the draft retryable on runtime failure
         if _cancelled(ctx):
             return PreReviewFixOutcome(False, "cancelled by operator")
@@ -510,6 +513,8 @@ def compute_pre_review(
                 policy=startup,
                 log_line=log_line,
             )
+        except gitenv.UnsafeRepositoryConfig:
+            raise
         except Exception as error:  # noqa: BLE001 — report failure, keep the draft
             if cancelled():
                 return {**base, "result": "cancelled"}

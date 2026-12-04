@@ -1733,3 +1733,18 @@ ownership exception. Refuse `remote.*.uploadpack` and `receivepack` as
 executable transport overrides under constitution II, alongside FR-012's
 listed executable keys. These are runner-side changes; agent Git semantics
 and the wire protocol are unchanged.
+
+### 2026-12-05 — R056: repository refusals survive executor fallbacks
+
+Spec 095 US4 S15 requires a terminal refusal naming the unsafe key, including
+when setup inspects a secondary clone. Propagate `UnsafeRepositoryConfig`
+through worktree preparation, credential preflight, review, recovery,
+preservation, reaping and cleanup to the worker's fixed refusal outcome.
+Generic fallback handlers retain their existing behavior for other failures.
+A refusal from a live agent's publication callback stops and reaps the child
+and returns the existing unsafe-repository run outcome with the detected key,
+including when the callback inspected a different checkout. Rejected:
+reporting a retryable setup/runtime failure, silently failing open, or only
+logging the key, because none fulfills the job outcome contract. No wire
+fields, protocol range, provider credential handling or agent Git settings
+change.

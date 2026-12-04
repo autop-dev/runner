@@ -11,6 +11,7 @@ import dataclasses
 import pathlib
 import time
 
+from autop_runner import gitenv
 from autop_runner.executor import (
     credential_check,
     gitops,
@@ -418,6 +419,8 @@ def finish(
             subtype="pre_review_failed",
             result=publication.bounded_diagnostic(str(exc)),
         )
+    except gitenv.UnsafeRepositoryConfig:
+        raise
     except Exception as exc:  # noqa: BLE001 — never recover a PR after a gate fault
         outcome = dataclasses.replace(
             outcome,

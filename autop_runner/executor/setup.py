@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from contextlib import ExitStack
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import (
     authoring,
@@ -116,6 +117,8 @@ def make_setup_executor(
                     )
                     clones[name] = str(wt)
             except gitops.WorktreeBusyError:
+                raise
+            except gitenv.UnsafeRepositoryConfig:
                 raise
             except Exception as exc:  # noqa: BLE001 - bounded typed failure
                 note = f"setup worktree setup failed: {type(exc).__name__}"

@@ -532,6 +532,8 @@ def remove_worktree(
                 result = sh(args, cwd=str(repo_dir), env=env)
                 if result.returncode:
                     raise RuntimeError((result.stderr or "").strip()[:200])
+            except gitenv.UnsafeRepositoryConfig:
+                raise
             except Exception as exc:  # noqa: BLE001 - cleanup never masks outcome
                 log.warning(
                     "worktree cleanup failed in %s: %s: %r", repo_dir, args, exc

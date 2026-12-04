@@ -1196,3 +1196,32 @@ def test_run_agent_can_capture_full_success_stream_for_later_classification(
     assert early_evidence in (settings.runs_dir / outcome.dump).read_text()
     claude_popen(stdout=stream)
     assert run(settings, tmp_path).dump == ""
+
+
+@pytest.mark.parametrize("callback", ["publication_verifier", "pushed_sha_resolver"])
+def test_push_callback_repository_refusal_stops_agent_and_names_key(
+    claude_popen, settings, tmp_path, monkeypatch, callback
+):
+    from autop_runner import gitenv
+    from tests.conftest import FakePopen
+
+    # The callback may inspect another repository, so the final cwd inspection
+    # alone cannot recover its refusal.
+    unsafe = tmp_path / "secondary"
+    (unsafe / ".git").mkdir(parents=True)
+    (unsafe / ".git/config").write_text(
+        '[remote "origin"]\nuploadpack = /private/program\n'
+    )
+    stopped = []
+    monkeypatch.setattr(FakePopen, "kill", lambda self: stopped.append(self.pid))
+    claude_popen(stdout=_PUSH_THEN_HANG_EVENT)
+
+    def refuse():
+        gitenv.refuse_unsafe_local_config(unsafe)
+
+    outcome = run(settings, tmp_path, **{callback: refuse})
+    assert stopped == [4242]
+    assert outcome.ok is False
+    assert outcome.subtype == "unsafe_repository_configuration"
+    assert outcome.result == "unsafe repository configuration: remote.origin.uploadpack"
+    assert "/private/program" not in str(outcome)

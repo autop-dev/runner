@@ -1241,3 +1241,27 @@ def test_a_login_refusal_after_a_clean_chunk_is_still_unhealthy(
     assert block["result"] == "provider_auth_fault"
     assert block["reviewer_healthy"] is False
     assert "verdict" not in block and "fix" not in block
+
+
+def test_repair_repository_refusal_is_not_a_retryable_runtime_failure(
+    seams, tmp_path, monkeypatch
+):
+    from autop_runner.gitenv import UnsafeRepositoryConfig
+
+    def refuse(*args, **kwargs):
+        raise UnsafeRepositoryConfig("remote.origin.uploadpack")
+
+    monkeypatch.setattr(prv, "run_flow_agent", refuse)
+    with pytest.raises(UnsafeRepositoryConfig, match=r"remote\.origin\.uploadpack"):
+        prv.pre_review_fix(_ctx(tmp_path), BLOCKERS)
+    assert seams["publications"] == []
+
+
+def test_reviewer_repository_refusal_does_not_fail_open(reads, tmp_path):
+    from autop_runner.gitenv import UnsafeRepositoryConfig
+
+    def refuse(*args, **kwargs):
+        raise UnsafeRepositoryConfig("remote.origin.uploadpack")
+
+    with pytest.raises(UnsafeRepositoryConfig, match=r"remote\.origin\.uploadpack"):
+        _flow(reads, tmp_path, refuse)

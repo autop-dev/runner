@@ -51,6 +51,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import (
     credential_check,
@@ -295,6 +296,8 @@ def make_implement_executor(
                 )
             except gitops.WorktreeBusyError as exc:
                 return Outcome("abandoned", {"reason": str(exc)}, effect_free=True)
+            except gitenv.UnsafeRepositoryConfig:
+                raise
             except Exception as exc:  # noqa: BLE001 — typed refusal, not a crash
                 return _worktree_setup_failed(repo_dir, branch, exc)
             try:
@@ -401,6 +404,8 @@ def _fresh_beside_leftover(repo_dir, branch, wt, packet, genv):
             repo_dir, branch, create=True, base=packet.get("base"), env=genv
         )
     except gitops.WorktreeBusyError:
+        raise
+    except gitenv.UnsafeRepositoryConfig:
         raise
     except Exception as exc:  # noqa: BLE001 — typed refusal, not a crash
         return _worktree_setup_failed(repo_dir, branch, exc)
@@ -813,6 +818,8 @@ def _run(
                 label=conventions.label,
             )
             pr = gate_pr or pr
+        except gitenv.UnsafeRepositoryConfig:
+            raise
         except Exception as exc:  # noqa: BLE001 — keep watchdog safety on recovery failure
             outcome = dataclasses.replace(
                 outcome,
@@ -866,6 +873,8 @@ def _run(
                 preserved = gitops.preserve_unpublished_work(
                     repo, issue, branch, wt, env=genv, timeout_seconds=60
                 )
+        except gitenv.UnsafeRepositoryConfig:
+            raise
         except Exception as exc:  # noqa: BLE001 — report, never crash the report
             log.warning("preserve failed: %s", publication.bounded_diagnostic(str(exc)))
     if preserved and outcome.subtype != "gate_timeout":
@@ -881,6 +890,8 @@ def _run(
         # right before `_finish_run`). A failed read is simply no evidence.
         try:
             local = gitops.local_fingerprint(repo_dir, wt, branch, env=genv)
+        except gitenv.UnsafeRepositoryConfig:
+            raise
         except Exception as exc:  # noqa: BLE001 — suppression evidence fails open
             log.warning("local fingerprint unavailable: %s", type(exc).__name__)
             local = None
