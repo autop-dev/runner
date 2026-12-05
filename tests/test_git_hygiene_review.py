@@ -1,4 +1,4 @@
-"""Offline execution regressions for PR #2 review 6199942897 (spec 095 US4)."""
+"""Offline execution regressions for PR #2 reviews (spec 095 US4)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,50 @@ import pytest
 from autop_runner import gitenv, skills
 from autop_runner.executor import gitops, prepare, read_repos, review_preflight
 from tests.test_git_hygiene import _forbid_repository_command, _git, _repo
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("config_name", ["config", "config.worktree"])
+def test_alternate_refs_command_refused_before_fetch_marker(
+    tmp_path, monkeypatch, dry_run, config_name
+):
+    repo = _repo(tmp_path)
+    remote_root = tmp_path / "remote"
+    remote_root.mkdir()
+    remote = _repo(remote_root)
+    (remote / "tracked").write_text("remote change\n")
+    _git(remote, "commit", "-am", "remote change")
+    _git(repo, "remote", "add", "origin", str(remote))
+    (repo / ".git" / "objects" / "info" / "alternates").write_text(
+        f"{remote / '.git' / 'objects'}\n"
+    )
+    marker = tmp_path / "executed"
+    program = repo / "alternate-refs"
+    program.write_text(f'#!/bin/sh\ntouch "{marker}"\n')
+    program.chmod(0o755)
+    _git(repo, "config", "extensions.worktreeConfig", "true")
+    _git(
+        repo,
+        "config",
+        "--file",
+        str(repo / ".git" / config_name),
+        "core.alternateRefsCommand",
+        str(program),
+    )
+    command = ["fetch", *(["--dry-run"] if dry_run else []), "origin"]
+    # All runner environment overrides still allow this command to execute
+    # when Git negotiates alternate refs; inspection must refuse it first.
+    _git(repo, *command, env=gitenv.runner_git_env())
+    assert marker.exists()
+    marker.unlink()
+    started = _forbid_repository_command(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+        gitops.sh(["git", *command], cwd=str(repo))
+    assert str(error.value) == (
+        "unsafe repository configuration: core.alternaterefscommand"
+    )
+    assert not started
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize("command", ["fetch", "ls-remote"])

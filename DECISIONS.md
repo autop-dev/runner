@@ -1919,3 +1919,17 @@ fix boundary and their absence through runner entry points, test LFS refusal
 before Git starts without depending on an installed LFS binary, and retain
 dirty-worktree and standard-LFS coverage. No agent environment, protocol or
 deployment change; no core flow is ported by this revision.
+
+### 2026-12-05 — R064: refuse checkout-configured alternate-ref commands
+
+For spec 095 US4 / constitution II and PR #2 review 6202740365, refuse
+`core.alternateRefsCommand` in local and worktree configuration. Fetch can
+execute this command when an object alternate is present, even with all
+runner command-scope hardening overrides. Use the existing refusal before
+repository commands, reporting only the key. Rejected: relying on the
+environment overrides alone, which do not disable alternate-ref commands.
+See [Git alternate-ref configuration](https://git-scm.com/docs/git-config#Documentation/git-config.txt-corealternateRefsCommand).
+
+Offline fetch and dry-run fetch regressions cover both config files: the
+marker executes without inspection, then the runner refuses before fetch
+starts and leaves the marker absent. No core flow is ported by this revision.

@@ -202,6 +202,7 @@ def _unsafe(key: str, value: str) -> bool:
         "core.askpass",
         "core.editor",
         "core.pager",
+        "core.alternaterefscommand",
         "sequence.editor",
         "diff.external",
         "gpg.program",
