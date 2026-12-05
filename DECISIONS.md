@@ -2051,3 +2051,24 @@ compatibility with/without standard LFS config, explicit forbidden transports,
 helper-form URLs, and dirty-child diff marker tests. LFS compatibility uses
 standard written config without requiring an installed binary or network.
 No core flow is ported, agent configuration changed, or wire protocol changed.
+
+### 2026-12-05 — R067: harden Codex audit dynamic Git reads
+
+For spec 095 US4 / FR-010–FR-012 and PR #2 review 6203692249, route the
+runner-owned Codex audit Git subprocess through `runner_repository_env`.
+After the existing read-only guard admits a command, resolve its optional
+leading `-C` relative to the audit scratch (or use scratch when omitted),
+inspect that checkout, and bind Git to the inspected metadata. Preserve the
+private global configuration, system-config suppression, credential scrub,
+transport policy and all command-scope hardening. Non-Git audit reads and the
+analyst environment remain unchanged.
+
+Let unsafe-repository refusals propagate to the worker's fixed key-only job
+outcome. Rejected: relying only on the command guard's fsmonitor/log overrides
+or inspecting the scratch directory when `-C` selects a different checkout.
+Regression coverage includes relative, absolute, quoted, symlink and omitted
+`-C` paths; ordinary and linked checkouts; local/worktree config refusals;
+missing metadata; and propagation through the Codex tool call to job failure.
+Retain the earlier executable-marker probes for the Claude command guard
+alongside the stricter runner-account refusal assertions. No core flow is
+ported and no protocol or provider credential handling changes.
