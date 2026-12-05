@@ -13,6 +13,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -146,7 +147,7 @@ def test_agent_removing_checkout_marker_is_refused(
     popen = runtime.subprocess.Popen
 
     def remove_marker(*args, **kwargs):
-        (tmp_path / ".git").rmdir()
+        shutil.rmtree(tmp_path / ".git")
         return popen(*args, **kwargs)
 
     monkeypatch.setattr(runtime.subprocess, "Popen", remove_marker)
@@ -159,7 +160,7 @@ def test_agent_removing_checkout_marker_is_refused(
 def test_non_repository_analyst_scratch_keeps_its_outcome(
     claude_popen, settings, tmp_path
 ):
-    (tmp_path / ".git").rmdir()
+    shutil.rmtree(tmp_path / ".git")
     claude_popen(stdout=_SUCCESS_EVENT)
     assert run(settings, tmp_path, extra_args=["--tools", ""]).ok
     # Scratch is not a safe repository: runner Git must still refuse it.

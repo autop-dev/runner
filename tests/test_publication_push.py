@@ -17,6 +17,7 @@ import pytest
 
 from autop_runner.executor import gitops, publication, publication_push, remote_proof
 from autop_runner.executor.outcome import PublicationVerification, RunOutcome
+from tests.conftest import git_metadata
 
 BEFORE, EXPECTED = "a" * 40, "b" * 40
 PUSH = [
@@ -316,7 +317,7 @@ def test_an_aborted_job_stops_before_the_next_push(monkeypatch, tmp_path):
 
 
 def test_the_checkpoint_skips_the_push_for_a_cancelled_run(monkeypatch, tmp_path):
-    (tmp_path / ".git").mkdir()
+    git_metadata(tmp_path / ".git")
     published = []
     monkeypatch.setattr(
         publication_push, "publish_changed_run", lambda *a, **k: published.append(a)

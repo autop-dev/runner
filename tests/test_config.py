@@ -13,6 +13,7 @@ import pytest
 
 from autop_runner import gitenv
 from autop_runner.config import ConfigError, RunnerConfig, git_read_env
+from tests.conftest import git_metadata
 
 
 def test_valid_config_round_trips(valid_config, tmp_path):
@@ -32,7 +33,7 @@ def test_discovery_skips_unsafe_clone_and_keeps_healthy_sibling(
     repos = tmp_path / "repos"
     for name in ("bad", "good"):
         metadata = repos / name / ".git"
-        metadata.mkdir(parents=True)
+        git_metadata(metadata)
         (metadata / "config").write_text(
             '[remote "origin"]\nurl = https://github.com/acme/'
             + name

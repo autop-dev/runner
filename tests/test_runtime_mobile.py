@@ -11,6 +11,7 @@ from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.executor.telemetry import ListSink
 from autop_runner.mobile import devices
 from autop_runner.mobile.probe import Check, Report
+from tests.conftest import git_metadata
 
 pytestmark = pytest.mark.usefixtures("synthetic_checkout")
 
@@ -22,7 +23,7 @@ def settings(tmp_path, capabilities=("mobile-ios", "mobile-android")):
     flutter = tmp_path / "state/toolchains/flutter/3.24.3/bin/flutter"
     flutter.parent.mkdir(parents=True)
     flutter.touch()
-    (flutter.parent.parent / ".git").mkdir()
+    git_metadata(flutter.parent.parent / ".git")
     profile = MobileProfile(tmp_path / "android", tmp_path / "java", "3.24.3")
     return RuntimeSettings(
         state_dir=tmp_path / "state",

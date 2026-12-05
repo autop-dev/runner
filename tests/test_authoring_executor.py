@@ -22,6 +22,7 @@ from autop_runner.executor import authoring, gitops, runtime_prep
 from autop_runner.executor.registry import build_executors
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.worker import Worker
+from tests.conftest import git_metadata
 from tests.fakeplane import CREDENTIAL, FakePlane
 from tests.test_pr_flows import git, script
 
@@ -145,7 +146,7 @@ def world(tmp_path, monkeypatch):
     git(clone, "remote", "set-head", "origin", "main")
     app = tmp_path / "app"
     app.mkdir()
-    (app / ".git").mkdir()
+    git_metadata(app / ".git")
     foreign = tmp_path / "app.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(foreign))
     agent = script(tmp_path / "agent", FAKE_AGENT)

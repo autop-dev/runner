@@ -17,6 +17,7 @@ from autop_runner.executor import toolchain
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.executor.telemetry import ListSink
 from autop_runner.executor.toolchain import Tool, declared, node_from_engines
+from tests.conftest import git_metadata
 
 
 def _write(root: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
@@ -209,7 +210,7 @@ def test_mobile_step_shares_install_lock(monkeypatch, tmp_path):
                 target = pathlib.Path(argv[-1])
                 (target / "bin").mkdir(parents=True)
                 (target / "bin/flutter").write_text("")
-                (target / ".git").mkdir()
+                git_metadata(target / ".git")
             return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     (tmp_path / ".fvmrc").write_text('{"flutter": "3.24.3"}')

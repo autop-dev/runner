@@ -119,9 +119,8 @@ _tempfile.tempdir = None
 def valid_config(tmp_path: pathlib.Path) -> dict:
     ws = tmp_path / "ws" / "example"
     ws.mkdir(parents=True)
-    # A marker, not a real repository: a mapping counts as ready only when
-    # its workspace holds `.git` (`RunnerConfig.ready_repos`).
-    (ws / ".git").mkdir()
+    # Discoverable metadata; repository commands are stubbed by callers.
+    git_metadata(ws / ".git")
     return {
         "schema_version": 1,
         "name": "macmini-1",
@@ -180,8 +179,16 @@ RESULT_EVENT = (
 @pytest.fixture
 def synthetic_checkout(tmp_path):
     """A supported checkout marker for runtime tests with fake agent processes."""
-    (tmp_path / ".git").mkdir()
+    git_metadata(tmp_path / ".git")
     return tmp_path
+
+
+def git_metadata(path):
+    """Minimal discoverable metadata for tests that stub repository commands."""
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "objects").mkdir(exist_ok=True)
+    (path / "refs").mkdir(exist_ok=True)
+    (path / "HEAD").write_text("ref: refs/heads/main\n")
 
 
 @pytest.fixture

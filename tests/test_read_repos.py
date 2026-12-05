@@ -16,6 +16,7 @@ from autop_runner.credentials.broker import TokenBroker
 from autop_runner.credentials.env import job_env
 from autop_runner.executor import read_repos
 from autop_runner.tools import review_bash_guard
+from tests.conftest import git_metadata
 
 REPO = "acme/api"
 
@@ -125,7 +126,7 @@ def test_names_checkout_preserves_credential_routing_and_review_scope(
         }
     )
     for repo in repos:
-        (tmp_path / repo / ".git").mkdir(parents=True)
+        git_metadata(tmp_path / repo / ".git")
     packet = {"read_repos": [{"repo": repo, "ref": "main"} for repo in sorted(repos)]}
     requested = []
 

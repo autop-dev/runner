@@ -1822,3 +1822,35 @@ container enrollment into mounted state, because Docker Desktop's bind mounts
 do not enforce the distinct accounts' file permissions. Regression coverage
 checks enrollment, file modes, Compose wiring and runtime token consumption
 with fake plane calls; no live enrollment or account switch is performed.
+
+### 2026-12-05 — R061: require discoverable metadata and contain runner Git to its checkout
+
+For spec 095 US4 / FR-012, accepting inspected config also requires the
+metadata signatures used by Git's `is_git_directory` / `validate_headref`:
+searchable common `objects` and `refs` directories and a valid worktree HEAD.
+Read HEAD as bounded bytes; accept symbolic refs, detached object ids and
+legacy refs/ symlinks. Invalid or empty metadata refuses before the requested
+repository command, including a decoy `.git` inside a bare repository or
+below an ancestor checkout. Missing config remains allowed in valid metadata.
+Rejected: treating a directory's existence as sufficient, because Git can
+skip it and discover configuration that was never inspected. See
+[Git discovery](https://github.com/git/git/blob/master/setup.c).
+
+Runner command-scope config disables `submodule.recurse`,
+`fetch.recurseSubmodules` and `push.recurseSubmodules`; parent inspection
+cannot vouch for populated submodules. Git fetch's recursion-off state skips
+the submodule fetch phase, including per-submodule settings and multi-remote
+fetches. Rejected: recursively inspecting every submodule, which would expand
+the runner's checkout scope and require traversing another mutable graph.
+See [Git fetch](https://git-scm.com/docs/git-fetch).
+
+Refuse `gpg.ssh.defaultKeyCommand` in both local and worktree config under
+constitution II / US4's execution boundary, just like the existing signing
+program overrides. It executes when SSH signing has no explicit signing key.
+See [Git signing configuration](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gpgsshdefaultKeyCommand).
+The new offline Git regressions use disposable repositories and marker
+programs, cover invalid discovery signatures and valid missing-config layouts,
+and prove recursive fetch and SSH key lookup cannot execute through runner
+entry points. Existing synthetic checkout fixtures now carry valid discovery
+signatures; they still stub repository commands. No network or provider CLI
+is used by these regressions, following R059's real-Git testing exception.

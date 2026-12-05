@@ -30,6 +30,7 @@ from autop_runner.executor.prompts import Conventions
 from autop_runner.executor.routing import FlowRoute
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.worker import Worker
+from tests.conftest import git_metadata
 from tests.fakeplane import CREDENTIAL, FakePlane
 
 SHA = "a" * 40
@@ -214,7 +215,7 @@ def test_outcome_contract_names_the_autop_markers():
 
 @pytest.fixture
 def seams(monkeypatch, tmp_path):
-    (tmp_path / ".git").mkdir(exist_ok=True)
+    git_metadata(tmp_path / ".git")
     state = {"runs": [], "snapshots": [], "heads": [SHA, SHA]}
     wt = gitops.WorktreePath(tmp_path)
     monkeypatch.setattr(rw, "review_worktree", lambda *a, **k: (wt, None))

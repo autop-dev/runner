@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import shutil
 import stat
 import subprocess
@@ -35,7 +36,15 @@ RUNNER_CREDENTIAL_KEYS = frozenset({"AUTOP_RUNNER_TOKEN", "AUTOP_ENROLL_TOKEN"})
 RUNNER_GITCONFIG: pathlib.Path | None = None
 _config_dir: tempfile.TemporaryDirectory | None = None
 _config_lock = threading.RLock()
-HARDENING = (("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"))
+HARDENING = (
+    ("core.fsmonitor", "false"),
+    ("core.hooksPath", "/dev/null"),
+    # Only the parent checkout has been inspected. Never enter submodules
+    # because of its config (including command-specific recursion defaults).
+    ("submodule.recurse", "false"),
+    ("fetch.recurseSubmodules", "false"),
+    ("push.recurseSubmodules", "no"),
+)
 _LFS = {
     "filter.lfs.clean": "git-lfs clean -- %f",
     "filter.lfs.smudge": "git-lfs smudge -- %f",
@@ -191,6 +200,7 @@ def _unsafe(key: str, value: str) -> bool:
         "sequence.editor",
         "diff.external",
         "gpg.program",
+        "gpg.ssh.defaultkeycommand",
         "uploadpack.packobjectshook",
     }
     if key in exact:
@@ -317,6 +327,27 @@ def _git_dirs(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     return common_dir, git_dir
 
 
+def _validate_git_dir(common_dir: pathlib.Path, git_dir: pathlib.Path) -> None:
+    """Require Git's discovery signatures so it cannot skip inspected metadata."""
+    for name in ("objects", "refs"):
+        directory = common_dir / name
+        if not directory.is_dir() or not os.access(directory, os.X_OK):
+            raise ValueError("invalid git directory")
+    head = git_dir / "HEAD"
+    if head.is_symlink():
+        valid = os.readlink(head).startswith("refs/")
+    else:
+        if not stat.S_ISREG(head.stat().st_mode):
+            raise ValueError("HEAD is not a regular file")
+        # Git's validate_headref reads at most 255 bytes and accepts either
+        # a refs/ symref or a hexadecimal object id (including unborn HEAD).
+        with head.open("rb") as stream:
+            value = stream.read(255)
+        valid = re.match(rb"(?:ref:[ \t\r\n]*refs/|[0-9a-fA-F]{40})", value)
+    if not valid:
+        raise ValueError("invalid HEAD")
+
+
 def unsafe_local_config(path: pathlib.Path) -> str | None:
     """List each config with hardened Git; return an unsafe key or failure marker."""
     path = pathlib.Path(path)
@@ -331,6 +362,7 @@ def unsafe_local_config(path: pathlib.Path) -> str | None:
             for key, value in _optional_config(config_path):
                 if _unsafe(key, value):
                     return key
+        _validate_git_dir(common_dir, git_dir)
     except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
         return INSPECTION_FAILED
     return None

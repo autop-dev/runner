@@ -24,6 +24,7 @@ from autop_runner.executor import (
 )
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.settings import RuntimeSettings
+from tests.conftest import git_metadata
 from tests.fakeplane import FakePlane
 from tests.test_worker import worker
 
@@ -75,7 +76,7 @@ def _report(executor, **packet):
 
 def _config(tmp_path, secondary):
     control = tmp_path / "control"
-    (control / ".git").mkdir(parents=True)
+    git_metadata(control / ".git")
     return RunnerConfig.from_dict(
         {
             "schema_version": 1,

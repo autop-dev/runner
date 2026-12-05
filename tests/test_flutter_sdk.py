@@ -12,6 +12,7 @@ import pytest
 from autop_runner import gitenv
 from autop_runner.config import MobileProfile
 from autop_runner.mobile import flutter_sdk
+from tests.conftest import git_metadata
 
 
 def _profile(tmp_path: pathlib.Path, flutter: str = "3.22.1") -> MobileProfile:
@@ -22,7 +23,7 @@ def _installed(root: pathlib.Path, version: str) -> pathlib.Path:
     sdk = root / "flutter" / version
     (sdk / "bin").mkdir(parents=True)
     (sdk / "bin/flutter").write_text("")
-    (sdk / ".git").mkdir()
+    git_metadata(sdk / ".git")
     return sdk
 
 
@@ -36,7 +37,7 @@ class _Run:
             target = pathlib.Path(argv[-1])
             (target / "bin").mkdir(parents=True)
             (target / "bin/flutter").write_text("")
-            (target / ".git").mkdir()
+            git_metadata(target / ".git")
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
 

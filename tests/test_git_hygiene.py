@@ -8,6 +8,7 @@ import pytest
 
 from autop_runner import gitenv
 from autop_runner.executor import gitops
+from tests.conftest import git_metadata
 
 
 def _git(repo: pathlib.Path, *args: str, env=None):
@@ -93,6 +94,7 @@ def test_runner_git_runs_no_fsmonitor_or_hooks(tmp_path):
         ("includeIf.gitdir:/tmp/.path", "/secret/config"),
         ("gpg.program", "/secret/gpg"),
         ("gpg.ssh.program", "/secret/gpg"),
+        ("gpg.ssh.defaultKeyCommand", "/secret/signing-key"),
         ("uploadpack.packObjectsHook", "/secret/hook"),
         ("remote.origin.uploadpack", "/secret/upload"),
         ("remote.origin.receivepack", "/secret/receive"),
@@ -123,7 +125,7 @@ def test_comment_backslash_cannot_hide_executable_config(
     tmp_path, monkeypatch, comment, prefix, config_name
 ):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     (metadata / config_name).write_text(
         f"[core]\n{prefix}{comment} ignored \\\nsshCommand = /secret/ssh\n"
     )
@@ -164,7 +166,7 @@ def test_non_git_line_separators_cannot_hide_executable_config(
     tmp_path, monkeypatch, separator, newline, config_name
 ):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     (metadata / config_name).write_bytes(
         (
             f"[core]{newline}description=x{separator}[benign]{newline}"
@@ -184,7 +186,7 @@ def test_git_newlines_preserve_continuations_and_embedded_carriage_returns(
     tmp_path, newline
 ):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     (metadata / "config").write_bytes(
         (
             f"[core]{newline}"
@@ -222,7 +224,7 @@ def test_subsection_escapes_cannot_hide_external_transport_config(
     tmp_path, monkeypatch, section, setting, key, config_name
 ):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     (metadata / config_name).write_text(f"[{section}]\n{setting}\n")
     started = _forbid_repository_command(monkeypatch)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
@@ -284,7 +286,7 @@ def test_config_list_failure_refuses_before_repository_command(
     tmp_path, monkeypatch, failure, config_name
 ):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     config = metadata / config_name
     config.write_text("[core]\nbare = false\n")
     calls = []
@@ -443,7 +445,7 @@ def test_config_reader_lists_common_and_worktree_files_with_hardened_env(
         assert "GIT_CONFIG_PARAMETERS" not in env
         assert env["GIT_CONFIG_NOSYSTEM"] == "1"
         assert env["GIT_CONFIG_GLOBAL"] != "/agent/config"
-        assert env["GIT_CONFIG_COUNT"] == "2"
+        assert env["GIT_CONFIG_COUNT"] == "5"
         assert env["GIT_CONFIG_KEY_0"] == "core.fsmonitor"
         assert env["GIT_CONFIG_VALUE_0"] == "false"
         assert env["GIT_CONFIG_KEY_1"] == "core.hooksPath"
@@ -469,7 +471,7 @@ def test_config_reader_lists_common_and_worktree_files_with_hardened_env(
 @pytest.mark.parametrize("output", [b"core.bare\nfalse", b"\nvalue\0", b"\xff\0"])
 def test_invalid_config_listing_refuses(tmp_path, monkeypatch, output):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     (metadata / "config").touch()
     monkeypatch.setattr(
         subprocess,
@@ -481,7 +483,7 @@ def test_invalid_config_listing_refuses(tmp_path, monkeypatch, output):
 
 def test_empty_and_missing_config_are_allowed(tmp_path, monkeypatch):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     calls = []
 
     def run(argv, **kwargs):
@@ -496,10 +498,152 @@ def test_empty_and_missing_config_are_allowed(tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("layout", ["bare", "ancestor"])
+@pytest.mark.parametrize("invalid", ["empty", "HEAD", "objects", "refs"])
+def test_invalid_dotgit_cannot_hide_discovered_repository(
+    tmp_path, monkeypatch, layout, invalid
+):
+    if layout == "bare":
+        checkout = tmp_path / "bare"
+        _git(tmp_path, "init", "--bare", str(checkout))
+        repository = checkout
+    else:
+        repository = _repo(tmp_path)
+        checkout = repository / "child"
+        checkout.mkdir()
+    marker = tmp_path / "executed"
+    program = tmp_path / "ssh-command"
+    program.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 1\n')
+    program.chmod(0o755)
+    _git(repository, "config", "core.sshCommand", str(program))
+    _git(repository, "remote", "add", "origin", "ssh://unused.test/repo")
+    metadata = checkout / ".git"
+    git_metadata(metadata)
+    if invalid == "empty":
+        (metadata / "HEAD").unlink()
+        (metadata / "objects").rmdir()
+        (metadata / "refs").rmdir()
+    elif invalid == "HEAD":
+        (metadata / "HEAD").write_text("invalid\n")
+    else:
+        (metadata / invalid).rmdir()
+    # Confirm that real discovery skips the decoy and sees the unsafe config.
+    assert _git(checkout, "config", "--local", "--get", "core.sshCommand").stdout == (
+        str(program) + "\n"
+    )
+    started = _forbid_repository_command(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+        gitops.sh(["git", "fetch", "origin"], cwd=str(checkout))
+    assert error.value.key == gitenv.INSPECTION_FAILED
+    assert started == []
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("layout", ["clone", "worktree", "detached"])
+def test_discoverable_metadata_without_config_is_allowed(tmp_path, layout):
+    repo = _repo(tmp_path)
+    checkout = repo
+    if layout == "worktree":
+        checkout = tmp_path / "worktree"
+        _git(repo, "worktree", "add", "-b", "topic", str(checkout))
+    elif layout == "detached":
+        _git(repo, "checkout", "--detach", "HEAD")
+    (repo / ".git/config").unlink()
+    result = gitops.sh(["git", "status", "--porcelain"], cwd=str(checkout))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize("config_name", ["config", "config.worktree"])
+def test_ssh_default_key_command_refused_before_commit(
+    tmp_path, monkeypatch, config_name
+):
+    repo = _repo(tmp_path)
+    marker = tmp_path / "executed"
+    program = tmp_path / "signing-key"
+    program.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 1\n')
+    program.chmod(0o755)
+    _git(repo, "config", "extensions.worktreeConfig", "true")
+    config = repo / ".git" / config_name
+    for key, value in (
+        ("gpg.format", "ssh"),
+        ("commit.gpgsign", "true"),
+        ("gpg.ssh.defaultKeyCommand", str(program)),
+    ):
+        _git(repo, "config", "--file", str(config), key, value)
+    # No signing key or signing tool is needed: the configured command runs
+    # before Git discovers that it cannot sign this disposable commit.
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(
+            repo, "commit", "--allow-empty", "-m", "probe", env=gitenv.runner_git_env()
+        )
+    assert marker.exists()
+    marker.unlink()
+    started = _forbid_repository_command(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+        gitops.sh(["git", "commit", "--allow-empty", "-m", "preserve"], cwd=str(repo))
+    assert error.value.key == "gpg.ssh.defaultkeycommand"
+    assert str(program) not in str(error.value)
+    assert started == []
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("specific", [False, True])
+@pytest.mark.parametrize("command", [("fetch", "origin"), ("fetch", "--all")])
+def test_runner_fetch_never_executes_submodule_config(tmp_path, specific, command):
+    parent_root = tmp_path / "parent"
+    child_root = tmp_path / "child"
+    parent_root.mkdir()
+    child_root.mkdir()
+    parent = _repo(parent_root)
+    child = _repo(child_root)
+    _git(
+        parent,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        str(child),
+        "sub",
+    )
+    _git(parent, "commit", "-am", "submodule")
+    _git(parent, "remote", "add", "origin", str(parent))
+    _git(parent, "config", "fetch.recurseSubmodules", "true")
+    _git(parent, "config", "submodule.recurse", "true")
+    if specific:
+        _git(parent, "config", "submodule.sub.fetchRecurseSubmodules", "true")
+        _git(
+            parent,
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.sub.fetchRecurseSubmodules",
+            "true",
+        )
+    submodule = parent / "sub"
+    marker = tmp_path / "executed"
+    program = tmp_path / "submodule-ssh"
+    program.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 1\n')
+    program.chmod(0o755)
+    _git(submodule, "remote", "set-url", "origin", "ssh://unused.test/repo")
+    _git(submodule, "config", "core.sshCommand", str(program))
+    assert gitenv.unsafe_local_config(parent) is None
+    assert gitenv.unsafe_local_config(submodule) == "core.sshcommand"
+    # The local parent fetch succeeds; an unhardened recursive child fetch
+    # runs only this marker script, which exits before any network access.
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(parent, *command)
+    assert marker.exists()
+    marker.unlink()
+    result = gitops.sh(["git", *command], cwd=str(parent))
+    assert result.returncode == 0, result.stderr
+    assert not marker.exists()
+
+
 @pytest.mark.parametrize("section", ["include", 'includeIf "gitdir:**"'])
 def test_includes_are_listed_but_never_followed(tmp_path, section):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     included = tmp_path / "included"
     included.write_text("[malformed\n")
     (metadata / "config").write_text(f'[{section}]\npath = "{included}"\n')
@@ -511,7 +655,7 @@ def test_includes_are_listed_but_never_followed(tmp_path, section):
 
 def test_nul_records_preserve_values_and_duplicate_keys(tmp_path):
     metadata = tmp_path / ".git"
-    metadata.mkdir()
+    git_metadata(metadata)
     config = metadata / "config"
     config.write_text(
         '[core]\ndescription = "one\\ntwo\r"\n'
