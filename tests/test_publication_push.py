@@ -615,7 +615,7 @@ def git(cwd, *args):
 
 
 @pytest.fixture
-def branch(tmp_path):
+def branch(tmp_path, fixture_file_transport):
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     app = tmp_path / "app"

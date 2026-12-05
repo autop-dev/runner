@@ -322,7 +322,7 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, fixture_file_transport):
     return World(tmp_path)
 
 

@@ -49,6 +49,12 @@ HARDENING = (
     ("submodule.recurse", "false"),
     ("fetch.recurseSubmodules", "false"),
     ("push.recurseSubmodules", "no"),
+    # Inline submodule diffs launch uninspected child Git commands, even for
+    # deleted gitlinks that no longer appear in the current index.
+    ("diff.submodule", "short"),
+    # Local transport children discard command-scope hardening before loading
+    # the destination's config/hooks. Refuse paths and file:// after rewrites.
+    ("protocol.file.allow", "never"),
 )
 _LFS = {
     "filter.lfs.clean": "git-lfs clean -- %f",
@@ -203,6 +209,7 @@ def _unsafe(key: str, value: str) -> bool:
         "core.editor",
         "core.pager",
         "core.alternaterefscommand",
+        "gc.recentobjectshook",
         "sequence.editor",
         "diff.external",
         "gpg.program",
@@ -215,6 +222,7 @@ def _unsafe(key: str, value: str) -> bool:
     parts = key.split(".")
     return (
         key.startswith(("credential.", "include.", "includeif.", "filter."))
+        or (len(parts) >= 3 and parts[0] == "hook" and parts[-1] == "command")
         or (
             len(parts) >= 3
             and parts[0] == "remote"

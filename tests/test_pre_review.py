@@ -1088,7 +1088,9 @@ def _script(path: pathlib.Path, body: str) -> pathlib.Path:
     return path
 
 
-def test_pre_review_reviews_repairs_and_reports_the_pushed_head(tmp_path, monkeypatch):
+def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
+    tmp_path, monkeypatch, fixture_file_transport
+):
     monkeypatch.setattr(publication, "PR_INDEXING_ATTEMPTS", 1)
     origin = tmp_path / "origin.git"
     _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))

@@ -16,6 +16,9 @@ from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.worker import Worker
 from tests.fakeplane import CREDENTIAL, FakePlane
 
+# Preparation fixtures substitute disposable file remotes for GitHub.
+pytestmark = pytest.mark.usefixtures("fixture_file_transport")
+
 
 def git(cwd, *args):
     return subprocess.run(

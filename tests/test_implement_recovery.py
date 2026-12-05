@@ -131,7 +131,7 @@ IDENT = ["-c", "user.email=t@t", "-c", "user.name=t"]
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def world(tmp_path, monkeypatch, fixture_file_transport):
     monkeypatch.setattr(publication, "PR_INDEXING_ATTEMPTS", 1)
     monkeypatch.setattr(publication, "PR_LOOKUP_RETRY_SECONDS", 0.0)
     origin = tmp_path / "origin.git"

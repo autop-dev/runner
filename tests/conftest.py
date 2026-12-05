@@ -34,6 +34,27 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from autop_runner import gitenv
 from autop_runner.credentials.env import STRIPPED as _JOB_STRIPPED
 
+
+@pytest.fixture
+def fixture_file_transport(monkeypatch):
+    """Allow disposable offline remotes for tests of unrelated Git behavior.
+
+    Transport refusal regressions must not request this fixture. Production
+    has no local-transport opt-in.
+    """
+    original = gitenv.runner_git_env
+
+    def offline_env(*args, **kwargs):
+        env = original(*args, **kwargs)
+        # Git's explicit protocol whitelist takes precedence over config and
+        # survives the fixture's credential-shim subprocesses. Keep network
+        # transports disabled while allowing these disposable local remotes.
+        env["GIT_ALLOW_PROTOCOL"] = "file"
+        return env
+
+    monkeypatch.setattr(gitenv, "runner_git_env", offline_env)
+
+
 _PREFIXES = ("ATC_", "AUTOPILOT_", "AUTOP_", "CLAUDE_CODE_")
 _KEYS = {
     "CLAUDECODE",

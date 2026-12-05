@@ -124,7 +124,8 @@ def test_implement_contract_keeps_per_issue_feature_design_out_of_the_tree():
 
 def _fixture(factory, root, monkeypatch):
     root.mkdir(exist_ok=True)
-    return factory.__wrapped__(root, monkeypatch)
+    # The caller has already activated fixture_file_transport.
+    return factory.__wrapped__(root, monkeypatch, fixture_file_transport=None)
 
 
 def _all_gate_flow_prompts(root, monkeypatch, *, invalid):
@@ -211,7 +212,9 @@ def _all_gate_flow_prompts(root, monkeypatch, *, invalid):
         return prompts
 
 
-def test_absent_or_invalid_declaration_prompts_unchanged(tmp_path, monkeypatch):
+def test_absent_or_invalid_declaration_prompts_unchanged(
+    tmp_path, monkeypatch, fixture_file_transport
+):
     absent = _all_gate_flow_prompts(tmp_path / "absent", monkeypatch, invalid=False)
     invalid = _all_gate_flow_prompts(tmp_path / "invalid", monkeypatch, invalid=True)
 

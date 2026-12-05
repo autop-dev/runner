@@ -29,7 +29,7 @@ def git(cwd: pathlib.Path, *args: str, check: bool = True) -> str:
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, fixture_file_transport):
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     seed = tmp_path / "seed"

@@ -43,7 +43,11 @@ def test_alternate_refs_command_refused_before_fetch_marker(
     command = ["fetch", *(["--dry-run"] if dry_run else []), "origin"]
     # All runner environment overrides still allow this command to execute
     # when Git negotiates alternate refs; inspection must refuse it first.
-    _git(repo, *command, env=gitenv.runner_git_env())
+    # Permit only this disposable transport for the positive execution probe;
+    # production now independently blocks local transports (R065).
+    _git(
+        repo, "-c", "protocol.file.allow=always", *command, env=gitenv.runner_git_env()
+    )
     assert marker.exists()
     marker.unlink()
     started = _forbid_repository_command(monkeypatch)

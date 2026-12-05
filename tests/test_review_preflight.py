@@ -307,7 +307,7 @@ def git(cwd, *args):
 
 
 @pytest.fixture
-def clone(tmp_path):
+def clone(tmp_path, fixture_file_transport):
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     seed = tmp_path / "seed"

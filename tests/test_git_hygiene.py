@@ -47,7 +47,7 @@ def _forbid_repository_command(monkeypatch):
     return started
 
 
-def test_runner_git_runs_no_fsmonitor_or_hooks(tmp_path):
+def test_runner_git_runs_no_fsmonitor_or_hooks(tmp_path, fixture_file_transport):
     repo = _repo(tmp_path)
     marker = tmp_path / "executed"
     program = tmp_path / "program"
@@ -445,7 +445,7 @@ def test_config_reader_lists_common_and_worktree_files_with_hardened_env(
         assert "GIT_CONFIG_PARAMETERS" not in env
         assert env["GIT_CONFIG_NOSYSTEM"] == "1"
         assert env["GIT_CONFIG_GLOBAL"] != "/agent/config"
-        assert env["GIT_CONFIG_COUNT"] == "8"
+        assert env["GIT_CONFIG_COUNT"] == str(len(gitenv.HARDENING))
         assert env["GIT_CONFIG_KEY_0"] == "core.fsmonitor"
         assert env["GIT_CONFIG_VALUE_0"] == "false"
         assert env["GIT_CONFIG_KEY_1"] == "core.hooksPath"
@@ -590,7 +590,9 @@ def test_ssh_default_key_command_refused_before_commit(
 
 @pytest.mark.parametrize("specific", [False, True])
 @pytest.mark.parametrize("command", [("fetch", "origin"), ("fetch", "--all")])
-def test_runner_fetch_never_executes_submodule_config(tmp_path, specific, command):
+def test_runner_fetch_never_executes_submodule_config(
+    tmp_path, specific, command, fixture_file_transport
+):
     parent_root = tmp_path / "parent"
     child_root = tmp_path / "child"
     parent_root.mkdir()
@@ -693,7 +695,7 @@ def test_runner_disables_signing_even_without_key_inspection(
 
 @pytest.mark.parametrize("pointer", ["gitdir", "commondir", "symlink"])
 def test_command_keeps_inspected_metadata_when_pointer_changes(
-    tmp_path, monkeypatch, pointer
+    tmp_path, monkeypatch, pointer, fixture_file_transport
 ):
     repo = _repo(tmp_path)
     checkout = tmp_path / "worktree"

@@ -1933,3 +1933,42 @@ See [Git alternate-ref configuration](https://git-scm.com/docs/git-config#Docume
 Offline fetch and dry-run fetch regressions cover both config files: the
 marker executes without inspection, then the runner refuses before fetch
 starts and leaves the marker absent. No core flow is ported by this revision.
+
+### 2026-12-05 — R065: refuse configured hooks and local transports; keep submodule diffs short
+
+For spec 095 US4 / constitution II / FR-010 and PR #2 review 6203015973,
+refuse `hook.*.command` and `gc.recentObjectsHook` in local and worktree
+config before runner repository commands. Configured hooks do not depend on
+`core.hooksPath`, and fetch's automatic maintenance can execute the recent
+objects hook while collecting unreachable objects. Refusals name only the
+key. See [Git hook configuration](https://git-scm.com/docs/git-config#Documentation/git-config.txt-hookfriendly-namecommand)
+and [recent-object hooks](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gcrecentObjectsHook).
+
+Set `protocol.file.allow=never` at runner command scope. Git refuses local
+paths and file URLs after remote/push-URL selection and URL rewriting, and
+also refuses explicit local command destinations. Its local transport
+launcher otherwise drops command-scope config before executing receive-pack,
+allowing destination hooks to run as the runner. Rejected: inspecting every
+local destination and its mutable hooks/config; runner publication targets
+network remotes. This intentionally disallows runner-local clone/fetch/push,
+including local skill sources; ordinary agent Git remains unchanged.
+See [Git transport launcher](https://github.com/git/git/blob/v2.47.3/connect.c#L1373).
+
+Set `diff.submodule=short` at runner command scope. An inline submodule diff
+starts child Git without the parent's `--no-ext-diff --no-textconv` flags.
+The child can survive in an ignored directory after its gitlink is deleted,
+so the current-index status guard is insufficient. Short diffs retain the
+gitlink change and object ids without entering the child. Rejected: expanding
+status's index inspection into traversal of every historical child checkout.
+See [Git submodule diff](https://github.com/git/git/blob/master/submodule.c#L632).
+
+Offline marker tests cover both config scopes, pre-commit/post-checkout
+configured hooks, fetch-triggered collection, local push transports including
+rewrites, and deleted gitlinks with external/textconv child programs. Older
+Git versions without configured hooks still test unconditional key refusal.
+Existing local Git fixtures testing flows, skills, recursion and metadata
+binding explicitly opt into disposable local transports only in those tests.
+Their protocol whitelist survives credential-shim children and excludes
+network transports; new transport regressions exercise the unmodified
+runner policy. No network,
+provider CLI, agent-environment or protocol change. No core flow is ported.

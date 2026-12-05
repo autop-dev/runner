@@ -17,7 +17,7 @@ def git(*args):
 
 
 @pytest.fixture
-def repository(tmp_path, monkeypatch):
+def repository(tmp_path, monkeypatch, fixture_file_transport):
     # Isolate fixture Git from operator configuration and never contact a remote host.
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
