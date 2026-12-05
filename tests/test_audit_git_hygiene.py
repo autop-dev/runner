@@ -10,7 +10,10 @@ import pytest
 
 from autop_runner import gitenv
 from autop_runner.executor.audit_codex import AuditTools
+from autop_runner.tools import audit_bash_guard
 from tests.test_audit import PINNED, _commit, git
+from tests.test_git_hygiene import _git
+from tests.test_git_hygiene_review import _gitlink_repo
 
 
 @pytest.mark.parametrize("linked", [False, True])
@@ -112,3 +115,61 @@ def test_non_git_audit_reads_keep_the_analyst_environment(tmp_path):
     tools = AuditTools(tmp_path, env, lambda _: None, run=run)
     assert tools("grep", {"pattern": "absent"}) == (True, "")
     assert run.call_args.kwargs["env"] == env
+
+
+@pytest.mark.parametrize("command", ["show", "log"])
+@pytest.mark.parametrize("driver", ["external", "textconv"])
+@pytest.mark.parametrize("scope", ["local", "worktree"])
+def test_audit_deleted_gitlink_refuses_inline_child_diff(
+    tmp_path, command, driver, scope
+):
+    parent, child = _gitlink_repo(tmp_path)
+    oid = _git(child, "rev-parse", "HEAD").stdout.strip()
+    _git(parent, "rm", "--cached", "repo")
+    (parent / ".gitignore").write_text("repo/\n")
+    _git(parent, "add", ".gitignore")
+    _git(parent, "commit", "-m", "delete gitlink, retain ignored checkout")
+    marker = tmp_path / "executed"
+    program = tmp_path / "child-diff"
+    program.write_text(f'#!/bin/sh\ntouch "{marker}"\n')
+    program.chmod(0o755)
+    _git(child, "config", "extensions.worktreeConfig", "true")
+    if driver == "external":
+        key = "diff.external"
+    else:
+        (child / ".gitattributes").write_text("tracked diff=probe\n")
+        key = "diff.probe.textconv"
+    _git(child, "config", f"--{scope}", key, str(program))
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
+    suffix = f"{command} --no-textconv --no-ext-diff -p -1"
+    prefix = f"git -C repo {PINNED} {suffix}"
+    # Prove the fixture exercises child execution even with every runner
+    # override and both parent --no-* flags. Only the parent is inspected.
+    _git(
+        parent,
+        *shlex.split(f"{PINNED} {suffix} --submodule=diff HEAD"),
+        env=gitenv.runner_repository_env(parent, env),
+    )
+    assert marker.exists()
+    marker.unlink()
+    run = Mock(wraps=subprocess.run)
+    tools = AuditTools(tmp_path, env, lambda _: None, run=run)
+    # Reject every prefix, including ones Git might currently find ambiguous,
+    # and the bare/separate-value forms before launching the audit command.
+    options = [f"--{'submodule'[:n]}=diff" for n in range(1, 10)]
+    options += ["--submodule", "--submodule diff", "--submodule=short"]
+    for option in options:
+        assert tools("git", {"command": f"{prefix} {option} HEAD"}) == (
+            False,
+            audit_bash_guard.REASON,
+        ), option
+        run.assert_not_called()
+        assert not marker.exists(), option
+    # Ordinary audit patches still show the removed gitlink and object ID,
+    # without traversing or deleting the retained checkout.
+    ok, text = tools("git", {"command": f"{prefix} HEAD"})
+    assert ok, text
+    assert "deleted file mode 160000" in text
+    assert f"-Subproject commit {oid}" in text
+    assert not marker.exists()
+    assert child.is_dir()

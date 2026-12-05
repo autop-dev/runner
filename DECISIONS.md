@@ -2110,3 +2110,21 @@ static proof against obfuscated/dynamically loaded code. Rejected: a grep
 for literal subprocess Git argv or a blanket exemption of hook/tool files,
 which would miss the audit-tools class again. No core function is ported,
 protocol changes or agent Git configuration changes are introduced.
+
+### 2026-12-05 — R069: refuse audit inline-submodule overrides
+
+For spec 095 US4 / FR-012 and PR #2 review 6203993569, the shared audit
+command guard refuses `--submodule` and every abbreviation using its existing
+long-option refusal policy. An inline diff overrides `diff.submodule=short`
+and can enter an uninspected child checkout even after its gitlink was deleted;
+the parent's `--no-ext-diff --no-textconv` do not protect child diff programs.
+Reject all explicit submodule-format options, including bare/separate-value
+forms, rather than duplicating Git's option/value parser or recursively
+inspecting children. Ordinary audit patches retain short gitlink evidence.
+
+Marker regressions through `AuditTools` cover `show` and `log -p`, child local
+and worktree config, and external-diff/textconv programs. Positive probes
+demonstrate execution with the override; guarded calls refuse before launch,
+and admitted patches preserve the deleted gitlink's object ID without running
+the marker. Update the reviewed guard fingerprint and launch inventory.
+No core flow is ported and no protocol or provider credential handling changes.
