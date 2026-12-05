@@ -22,14 +22,17 @@ TARGETS = {
 
 
 def _git(*args: str) -> str:
-    if args[:1] == ("-C",):
-        gitenv.refuse_unsafe_local_config(pathlib.Path(args[1]))
+    env = (
+        gitenv.runner_repository_env(pathlib.Path(args[1]))
+        if args[:1] == ("-C",)
+        else gitenv.runner_git_env()
+    )
     result = subprocess.run(
         ["git", *args],
         capture_output=True,
         text=True,
         check=False,
-        env=gitenv.runner_git_env(),
+        env=env,
     )
     if result.returncode:
         # Git diagnostics can contain credential-bearing URLs from local config.

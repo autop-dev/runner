@@ -64,12 +64,15 @@ def sh(
     env: dict | None = None,
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess:
-    if args[:1] == ["git"] and cwd is not None:
-        gitenv.refuse_unsafe_local_config(pathlib.Path(cwd))
+    command_env = (
+        gitenv.runner_repository_env(pathlib.Path(cwd), env)
+        if args[:1] == ["git"] and cwd is not None
+        else gitenv.runner_git_env(env)
+    )
     return subprocess.run(
         args,
         cwd=cwd,
-        env=gitenv.runner_git_env(env),
+        env=command_env,
         capture_output=True,
         text=True,
         timeout=timeout,

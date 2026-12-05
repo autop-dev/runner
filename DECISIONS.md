@@ -1854,3 +1854,36 @@ and prove recursive fetch and SSH key lookup cannot execute through runner
 entry points. Existing synthetic checkout fixtures now carry valid discovery
 signatures; they still stub repository commands. No network or provider CLI
 is used by these regressions, following R059's real-Git testing exception.
+
+### 2026-12-05 — R062: bind runner Git to inspected metadata and disable signing
+
+For spec 095 US4 / FR-010–FR-012 and PR #2 comment 7429513263, append
+`commit.gpgSign=false`, `tag.gpgSign=false` and
+`tag.forceSignAnnotated=false` at command scope alongside R061's recursion
+overrides (`submodule.recurse`, `fetch.recurseSubmodules`,
+`push.recurseSubmodules`). Runner preservation and publication do not need
+signing or recursive submodule operations. Retain executable-key inspection,
+including `gpg.ssh.defaultKeyCommand`, but do not depend on its completeness
+to disable these features. Ordinary agent Git retains its configuration.
+
+Repository inspection now returns the canonical common and worktree Git
+directories it inspected. `runner_repository_env` binds the subsequent
+runner command to those exact directories and the requested checkout with
+absolute `GIT_COMMON_DIR`, `GIT_DIR` and `GIT_WORK_TREE`. Invalid layouts
+still receive the fixed inspection refusal. Explicit locations also prevent
+Git from falling back to bare/ancestor discovery if a discovery signature
+check misses a case; changed pointer files cannot select another repository,
+and `core.worktree` cannot redirect the command. These command environments
+are neither cached nor passed through the scrub again. Apply this at the
+Git subprocess boundaries for job Git, prepare, read repositories, discovery,
+verdict inspection and skills; repository-free clone commands keep their
+hardened unbound environment.
+
+Rejected: resolving `.git` again after checking, trusting only handwritten
+discovery-signature checks, or adding signing keys to the denylist one at a
+time. This pins repository selection, not an immutable filesystem snapshot;
+it does not claim to lock every config file against concurrent writes.
+Offline regressions retain all three R061 findings and cover signing despite
+bypassed inspection, changed gitdir/commondir/symlink pointers, work-tree
+config redirection, linked-worktree lifecycle, each runner entry point and
+the unchanged agent environment. No network or provider CLI is involved.

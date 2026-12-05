@@ -39,6 +39,11 @@ _config_lock = threading.RLock()
 HARDENING = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", "/dev/null"),
+    # Runner preservation/publication never needs signatures. Keep these at
+    # command scope even if inspection misses a signing-program setting.
+    ("commit.gpgSign", "false"),
+    ("tag.gpgSign", "false"),
+    ("tag.forceSignAnnotated", "false"),
     # Only the parent checkout has been inspected. Never enter submodules
     # because of its config (including command-specific recursion defaults).
     ("submodule.recurse", "false"),
@@ -348,23 +353,30 @@ def _validate_git_dir(common_dir: pathlib.Path, git_dir: pathlib.Path) -> None:
         raise ValueError("invalid HEAD")
 
 
-def unsafe_local_config(path: pathlib.Path) -> str | None:
-    """List each config with hardened Git; return an unsafe key or failure marker."""
-    path = pathlib.Path(path)
+def _inspect_repository(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    """Return the exact metadata inspected, never rediscover it after checking."""
     try:
         # Only checkout roots are supported. Without .git, Git could discover
         # an ancestor or bare repository whose configuration we never inspected.
         common_dir, git_dir = _git_dirs(path)
-    except (OSError, UnicodeError, ValueError):
-        return INSPECTION_FAILED
-    try:
+        common_dir = common_dir.resolve(strict=True)
+        git_dir = git_dir.resolve(strict=True)
         for config_path in (common_dir / "config", git_dir / "config.worktree"):
             for key, value in _optional_config(config_path):
                 if _unsafe(key, value):
-                    return key
+                    raise UnsafeRepositoryConfig(key)
         _validate_git_dir(common_dir, git_dir)
     except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
-        return INSPECTION_FAILED
+        raise UnsafeRepositoryConfig(INSPECTION_FAILED) from None
+    return common_dir, git_dir
+
+
+def unsafe_local_config(path: pathlib.Path) -> str | None:
+    """List each config with hardened Git; return an unsafe key or failure marker."""
+    try:
+        _inspect_repository(pathlib.Path(path))
+    except UnsafeRepositoryConfig as exc:
+        return exc.key
     return None
 
 
@@ -378,6 +390,30 @@ def refuse_unsafe_local_config(path: pathlib.Path) -> None:
     key = unsafe_local_config(path)
     if key is not None:
         raise UnsafeRepositoryConfig(key)
+
+
+def runner_repository_env(
+    path: pathlib.Path, base: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Inspect and bind one runner command to that checkout's metadata.
+
+    Explicit absolute locations prevent Git from falling back to an ancestor
+    or bare repository, following a changed gitdir/commondir pointer, or using
+    core.worktree to select a different working tree. Never pass this command
+    environment to the agent or re-scrub it before starting Git.
+    """
+    try:
+        work_tree = pathlib.Path(path).resolve(strict=True)
+    except (OSError, ValueError):
+        raise UnsafeRepositoryConfig(INSPECTION_FAILED) from None
+    common_dir, git_dir = _inspect_repository(work_tree)
+    env = runner_git_env(base)
+    env.update(
+        GIT_DIR=str(git_dir),
+        GIT_COMMON_DIR=str(common_dir),
+        GIT_WORK_TREE=str(work_tree),
+    )
+    return env
 
 
 def identity(job: Mapping[str, Any]) -> tuple[str, str] | None:

@@ -445,7 +445,7 @@ def test_config_reader_lists_common_and_worktree_files_with_hardened_env(
         assert "GIT_CONFIG_PARAMETERS" not in env
         assert env["GIT_CONFIG_NOSYSTEM"] == "1"
         assert env["GIT_CONFIG_GLOBAL"] != "/agent/config"
-        assert env["GIT_CONFIG_COUNT"] == "5"
+        assert env["GIT_CONFIG_COUNT"] == "8"
         assert env["GIT_CONFIG_KEY_0"] == "core.fsmonitor"
         assert env["GIT_CONFIG_VALUE_0"] == "false"
         assert env["GIT_CONFIG_KEY_1"] == "core.hooksPath"
@@ -558,6 +558,8 @@ def test_discoverable_metadata_without_config_is_allowed(tmp_path, layout):
 def test_ssh_default_key_command_refused_before_commit(
     tmp_path, monkeypatch, config_name
 ):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     repo = _repo(tmp_path)
     marker = tmp_path / "executed"
     program = tmp_path / "signing-key"
@@ -574,9 +576,7 @@ def test_ssh_default_key_command_refused_before_commit(
     # No signing key or signing tool is needed: the configured command runs
     # before Git discovers that it cannot sign this disposable commit.
     with pytest.raises(subprocess.CalledProcessError):
-        _git(
-            repo, "commit", "--allow-empty", "-m", "probe", env=gitenv.runner_git_env()
-        )
+        _git(repo, "commit", "--allow-empty", "-m", "probe")
     assert marker.exists()
     marker.unlink()
     started = _forbid_repository_command(monkeypatch)
@@ -638,6 +638,170 @@ def test_runner_fetch_never_executes_submodule_config(tmp_path, specific, comman
     result = gitops.sh(["git", *command], cwd=str(parent))
     assert result.returncode == 0, result.stderr
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("config_name", ["config", "config.worktree"])
+@pytest.mark.parametrize("command", ["commit", "tag", "annotated-tag"])
+def test_runner_disables_signing_even_without_key_inspection(
+    tmp_path, monkeypatch, config_name, command
+):
+    # Ambient signingKey can suppress defaultKeyCommand. The disposable
+    # repository alone must control this positive execution probe.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    repo = _repo(tmp_path)
+    marker = tmp_path / "signing-ran"
+    program = tmp_path / "signing-program"
+    program.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 1\n')
+    program.chmod(0o755)
+    _git(repo, "config", "extensions.worktreeConfig", "true")
+    config = repo / ".git" / config_name
+    for key, value in (
+        ("commit.gpgSign", "true" if command == "commit" else "false"),
+        ("tag.gpgSign", "true" if command == "tag" else "false"),
+        ("tag.forceSignAnnotated", "true" if command == "annotated-tag" else "false"),
+        ("gpg.format", "ssh"),
+        ("gpg.ssh.defaultKeyCommand", str(program)),
+    ):
+        _git(repo, "config", "--file", str(config), key, value)
+    args = {
+        "commit": ("commit", "--allow-empty", "-m", "preserve"),
+        "tag": ("tag", "-m", "probe", "probe"),
+        # Explicit -a requests an unsigned tag and overrides forceSignAnnotated.
+        "annotated-tag": ("tag", "-m", "probe", "probe"),
+    }[command]
+    # The same configuration still executes for an ordinary agent Git.
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(repo, *args)
+    assert marker.exists()
+    marker.unlink()
+    original = config.read_bytes()
+    # Deliberately bypass inspection: command-scope policy is independently
+    # effective even if a future program-executing key escapes the denylist.
+    _git(repo, *args, env=gitenv.runner_git_env())
+    assert not marker.exists()
+    assert config.read_bytes() == original
+    if command == "commit":
+        assert "gpgsig" not in _git(repo, "cat-file", "-p", "HEAD").stdout
+    else:
+        assert "SIGNATURE" not in _git(repo, "cat-file", "-p", "refs/tags/probe").stdout
+        _git(repo, "tag", "lightweight", env=gitenv.runner_git_env())
+        assert (
+            _git(repo, "cat-file", "-t", "refs/tags/lightweight").stdout == "commit\n"
+        )
+
+
+@pytest.mark.parametrize("pointer", ["gitdir", "commondir", "symlink"])
+def test_command_keeps_inspected_metadata_when_pointer_changes(
+    tmp_path, monkeypatch, pointer
+):
+    repo = _repo(tmp_path)
+    checkout = tmp_path / "worktree"
+    _git(repo, "worktree", "add", "-b", "topic", str(checkout))
+    _git(repo, "remote", "add", "origin", str(repo))
+    other_root = tmp_path / "other"
+    other_root.mkdir()
+    other = _repo(other_root)
+    marker = tmp_path / "wrong-repository-ran"
+    program = tmp_path / "ssh-command"
+    program.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 1\n')
+    program.chmod(0o755)
+    _git(other, "config", "core.sshCommand", str(program))
+    _git(other, "remote", "add", "origin", "ssh://unused.test/repo")
+    metadata = repo / ".git/worktrees/worktree"
+    if pointer == "symlink":
+        link = tmp_path / "metadata-link"
+        link.symlink_to(metadata, target_is_directory=True)
+        (checkout / ".git").write_text(f"gitdir: {link}\n")
+    real_run = subprocess.run
+    commands = []
+
+    def run(argv, **kwargs):
+        if argv[:2] == ["git", "fetch"]:
+            commands.append(argv)
+            env = kwargs["env"]
+            assert env["GIT_DIR"] == str(metadata)
+            assert env["GIT_COMMON_DIR"] == str(repo / ".git")
+            assert env["GIT_WORK_TREE"] == str(checkout)
+            if pointer == "gitdir":
+                (checkout / ".git").write_text(f"gitdir: {other / '.git'}\n")
+            elif pointer == "commondir":
+                (metadata / "commondir").write_text(str(other / ".git") + "\n")
+            else:
+                link.unlink()
+                link.symlink_to(other / ".git", target_is_directory=True)
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = gitops.sh(["git", "fetch", "origin"], cwd=str(checkout))
+    assert result.returncode == 0, result.stderr
+    assert len(commands) == 1
+    assert not marker.exists()
+
+
+def test_runner_binds_work_tree_over_checkout_configuration(tmp_path):
+    repo = _repo(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "tracked").write_text("different tree\n")
+    _git(repo, "config", "core.worktree", str(elsewhere))
+    assert _git(repo, "status", "--porcelain").stdout
+    result = gitops.sh(["git", "status", "--porcelain"], cwd=str(repo))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    assert (elsewhere / "tracked").read_text() == "different tree\n"
+
+
+def test_bound_runner_commands_create_and_use_linked_worktree(tmp_path):
+    repo = _repo(tmp_path)
+    checkout = tmp_path / "worktree"
+    added = gitops.sh(
+        ["git", "worktree", "add", "-b", "topic", str(checkout)], cwd=str(repo)
+    )
+    assert added.returncode == 0, added.stderr
+    result = gitops.sh(["git", "status", "--porcelain"], cwd=str(checkout))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    removed = gitops.sh(["git", "worktree", "remove", str(checkout)], cwd=str(repo))
+    assert removed.returncode == 0, removed.stderr
+
+
+@pytest.mark.parametrize(
+    "entry", ["gitops", "prepare", "read", "discovery", "verdict", "skills"]
+)
+def test_runner_entry_points_bind_the_inspected_checkout(tmp_path, monkeypatch, entry):
+    from autop_runner import config, skills
+    from autop_runner.executor import ci_verdict, prepare, read_repos
+
+    repo = _repo(tmp_path)
+    _git(repo, "remote", "add", "origin", "https://github.com/example/repo.git")
+    real_run = subprocess.run
+    commands = []
+
+    def run(argv, **kwargs):
+        if argv[:3] != ["git", "config", "--file"]:
+            commands.append(argv)
+            env = kwargs["env"]
+            assert env["GIT_DIR"] == str(repo / ".git")
+            assert env["GIT_COMMON_DIR"] == str(repo / ".git")
+            assert env["GIT_WORK_TREE"] == str(repo)
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    if entry == "gitops":
+        assert gitops.sh(["git", "status"], cwd=str(repo)).returncode == 0
+    elif entry in {"prepare", "read"}:
+        run_git = prepare._subprocess_run if entry == "prepare" else read_repos._run
+        assert (
+            run_git(["git", "status"], cwd=repo, env=None, timeout=10).returncode == 0
+        )
+    elif entry == "discovery":
+        assert config._origin_name(repo) == "example/repo"
+    elif entry == "verdict":
+        assert ci_verdict.tracked(repo, "tracked")
+    else:
+        assert skills._git("-C", str(repo), "status", "--porcelain") == ""
+    assert len(commands) == 1
 
 
 @pytest.mark.parametrize("section", ["include", 'includeIf "gitdir:**"'])

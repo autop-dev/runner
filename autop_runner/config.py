@@ -258,14 +258,13 @@ def _origin_name(path: pathlib.Path, *, refuse_unsafe: bool = False) -> str | No
     if not (path / ".git").exists():
         return None
     try:
-        gitenv.refuse_unsafe_local_config(path)
         r = subprocess.run(
             ["git", "-C", str(path), "remote", "get-url", "origin"],
             capture_output=True,
             text=True,
             timeout=10,
             check=False,
-            env=git_read_env(),
+            env=gitenv.runner_repository_env(path),
         )
     except gitenv.UnsafeRepositoryConfig:
         if refuse_unsafe:

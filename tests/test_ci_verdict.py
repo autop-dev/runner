@@ -6,6 +6,7 @@ import types
 import pytest
 
 from autop_runner.executor import ci_verdict
+from tests.conftest import git_metadata
 
 
 def _write(wt, text):
@@ -20,9 +21,8 @@ def test_an_absent_verdict_is_no_verdict_and_no_reason(tmp_path):
 
 def test_tracked_uses_runner_git_env(tmp_path, monkeypatch):
     wt = tmp_path / "wt"
-    (wt / ".git").mkdir(parents=True)
+    git_metadata(wt / ".git")
     seen = {}
-    monkeypatch.setattr(ci_verdict.gitenv, "refuse_unsafe_local_config", lambda _: None)
 
     def run(*args, **kwargs):
         seen.update(kwargs["env"])

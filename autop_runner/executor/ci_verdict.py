@@ -52,14 +52,13 @@ def tracked(wt: pathlib.Path, name: str = FILE) -> bool:
     if not (pathlib.Path(wt) / ".git").exists():
         return False
     try:
-        gitenv.refuse_unsafe_local_config(pathlib.Path(wt))
         p = subprocess.run(
             ["git", "ls-files", "--cached", "--", name],
             cwd=str(wt),
             capture_output=True,
             text=True,
             timeout=30,
-            env=gitenv.runner_git_env(),
+            env=gitenv.runner_repository_env(pathlib.Path(wt)),
         )
     except (OSError, subprocess.SubprocessError):
         return True

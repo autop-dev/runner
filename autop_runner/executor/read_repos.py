@@ -57,11 +57,10 @@ def repositories(packet: dict[str, Any]) -> frozenset[str]:
 
 
 def _run(argv, *, cwd, env, timeout):
-    gitenv.refuse_unsafe_local_config(pathlib.Path(cwd))
     return subprocess.run(
         argv,
         cwd=cwd,
-        env=gitenv.runner_git_env(env),
+        env=gitenv.runner_repository_env(pathlib.Path(cwd), env),
         timeout=timeout,
         capture_output=True,
         text=True,
