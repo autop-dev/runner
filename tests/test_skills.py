@@ -83,7 +83,9 @@ def test_skills_git_scrubs_credentials_and_hardens_environment(monkeypatch):
     assert env["GIT_CONFIG_VALUE_1"] == "/dev/null"
 
 
-def test_skills_refuses_unsafe_reused_clone_before_git(tmp_path, monkeypatch):
+def test_skills_refuses_unsafe_reused_clone_before_repository_command(
+    tmp_path, monkeypatch
+):
     source = tmp_path / "checkout"
     (source / ".git").mkdir(parents=True)
     (source / ".git/config").write_text(
@@ -91,10 +93,21 @@ def test_skills_refuses_unsafe_reused_clone_before_git(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(skills, "SOURCE", source)
 
-    def unexpected(*args, **kwargs):
-        raise AssertionError("unsafe checkout started Git")
+    def inspect_only(argv, **kwargs):
+        assert argv == [
+            "git",
+            "config",
+            "--file",
+            str(source / ".git/config"),
+            "--no-includes",
+            "--null",
+            "--list",
+        ]
+        return subprocess.CompletedProcess(
+            argv, 0, b"remote.origin.uploadpack\n/secret/program\0", b""
+        )
 
-    monkeypatch.setattr(subprocess, "run", unexpected)
+    monkeypatch.setattr(subprocess, "run", inspect_only)
     messages = []
     assert skills.install([tmp_path / "dest"], out=messages.append) == 1
     assert messages == [

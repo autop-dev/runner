@@ -31,10 +31,14 @@ def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
     return repo
 
 
-def _forbid_subprocess(monkeypatch):
+def _forbid_repository_command(monkeypatch):
     started = []
+    real_run = subprocess.run
 
     def unexpected(*args, **kwargs):
+        if args[0][:3] == ["git", "config", "--file"]:
+            assert args[0][4:] == ["--no-includes", "--null", "--list"]
+            return real_run(*args, **kwargs)
         started.append((args, kwargs))
         raise AssertionError("git process started")
 
@@ -103,11 +107,11 @@ def test_unsafe_local_config_refuses_before_git(tmp_path, key, value):
     assert value not in f"unsafe repository configuration: {found}"
 
 
-def test_unsafe_local_config_starts_no_git_process(tmp_path, monkeypatch):
+def test_unsafe_local_config_starts_only_config_reader(tmp_path, monkeypatch):
     repo = _repo(tmp_path)
     _git(repo, "config", "core.sshCommand", "/secret/ssh")
-    started = _forbid_subprocess(monkeypatch)
-    with pytest.raises(gitenv.UnsafeRepositoryConfig, match=r"core\.sshCommand"):
+    started = _forbid_repository_command(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig, match=r"core\.sshcommand"):
         gitops.sh(["git", "status"], cwd=str(repo))
     assert started == []
 
@@ -123,16 +127,17 @@ def test_comment_backslash_cannot_hide_executable_config(
     (metadata / config_name).write_text(
         f"[core]\n{prefix}{comment} ignored \\\nsshCommand = /secret/ssh\n"
     )
-    started = _forbid_subprocess(monkeypatch)
+    started = _forbid_repository_command(monkeypatch)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
         gitops.sh(["git", "status"], cwd=str(tmp_path))
-    assert error.value.key == "core.sshCommand"
+    assert error.value.key == "core.sshcommand"
     assert "/secret/ssh" not in str(error.value)
     assert started == []
 
 
-def test_comments_preserve_quoted_literals_and_real_continuations():
-    assert gitenv._entries(
+def test_comments_preserve_quoted_literals_and_real_continuations(tmp_path):
+    config = tmp_path / "config"
+    config.write_text(
         '[remote "origin#;name"]\n'
         'url = "https://example.test/\\\n'
         'repo#;fragment" # ignored \\\n'
@@ -141,7 +146,8 @@ def test_comments_preserve_quoted_literals_and_real_continuations():
         '[filter "lfs"]\n'
         "process = git-lfs \\\nfilter-process ; ignored \\\n"
         "required = true\n"
-    ) == [
+    )
+    assert gitenv._optional_config(config) == [
         ("remote.origin#;name.url", "https://example.test/repo#;fragment"),
         ("core.description", 'escaped "#; quote'),
         ("filter.lfs.process", "git-lfs filter-process"),
@@ -165,10 +171,10 @@ def test_non_git_line_separators_cannot_hide_executable_config(
             f"sshCommand=/secret/ssh{newline}"
         ).encode()
     )
-    started = _forbid_subprocess(monkeypatch)
+    started = _forbid_repository_command(monkeypatch)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
         gitops.sh(["git", "status"], cwd=str(tmp_path))
-    assert error.value.key == "core.sshCommand"
+    assert error.value.key == "core.sshcommand"
     assert "/secret/ssh" not in str(error.value)
     assert started == []
 
@@ -218,16 +224,17 @@ def test_subsection_escapes_cannot_hide_external_transport_config(
     metadata = tmp_path / ".git"
     metadata.mkdir()
     (metadata / config_name).write_text(f"[{section}]\n{setting}\n")
-    started = _forbid_subprocess(monkeypatch)
+    started = _forbid_repository_command(monkeypatch)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
         gitops.sh(["git", "fetch", "origin"], cwd=str(tmp_path))
-    assert error.value.key == key
+    assert error.value.key == key.lower()
     assert setting.split("=", 1)[1] not in str(error.value)
     assert started == []
 
 
-def test_subsection_escapes_are_literal_and_preserve_whitespace():
-    assert gitenv._entries(
+def test_subsection_escapes_are_literal_and_preserve_whitespace(tmp_path):
+    config = tmp_path / "config"
+    config.write_text(
         r'[remote "Name\n\t\b\"\\\#\; "]'
         "\n"
         r'url = "https://example.test/\t\n\b"'
@@ -235,7 +242,8 @@ def test_subsection_escapes_are_literal_and_preserve_whitespace():
         r'[filter "\l\f\s"]'
         "\n"
         "process = git-lfs filter-process\n"
-    ) == [
+    )
+    assert gitenv._optional_config(config) == [
         ('remote.Namentb"\\#; .url', "https://example.test/\t\n\b"),
         ("filter.lfs.process", "git-lfs filter-process"),
     ]
@@ -270,27 +278,48 @@ def test_external_transport_vcs_is_refused_before_marker_runs(tmp_path):
     assert not marker.exists()
 
 
-def test_config_read_failure_refuses_before_git(tmp_path, monkeypatch):
-    repo = _repo(tmp_path)
-    real_read_text = gitenv._read_text
+@pytest.mark.parametrize("failure", ["exit", "missing-git", "timeout"])
+@pytest.mark.parametrize("config_name", ["config", "config.worktree"])
+def test_config_list_failure_refuses_before_repository_command(
+    tmp_path, monkeypatch, failure, config_name
+):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    config = metadata / config_name
+    config.write_text("[core]\nbare = false\n")
+    calls = []
 
-    def unreadable(path):
-        if path == repo / ".git" / "config":
-            raise OSError("unreadable")
-        return real_read_text(path)
+    def failed(argv, **kwargs):
+        calls.append(argv)
+        assert argv == [
+            "git",
+            "config",
+            "--file",
+            str(config),
+            "--no-includes",
+            "--null",
+            "--list",
+        ]
+        if failure == "exit":
+            raise subprocess.CalledProcessError(
+                3, argv, output=b"core.bare\nfalse\0", stderr=b"/private/value"
+            )
+        if failure == "missing-git":
+            raise FileNotFoundError("git")
+        raise subprocess.TimeoutExpired(argv, 10, stderr=b"/private/value")
 
-    monkeypatch.setattr(gitenv, "_read_text", unreadable)
-    started = _forbid_subprocess(monkeypatch)
+    monkeypatch.setattr(subprocess, "run", failed)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
-        gitops.sh(["git", "status"], cwd=str(repo))
+        gitops.sh(["git", "status"], cwd=str(tmp_path))
     assert raised.value.key == gitenv.INSPECTION_FAILED
-    assert started == []
+    assert "/private/value" not in str(raised.value)
+    assert len(calls) == 1
 
 
 def test_malformed_config_refuses_before_git(tmp_path, monkeypatch):
     repo = _repo(tmp_path)
     (repo / ".git" / "config").write_text("[broken\n")
-    started = _forbid_subprocess(monkeypatch)
+    started = _forbid_repository_command(monkeypatch)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
         gitops.sh(["git", "status"], cwd=str(repo))
     assert raised.value.key == gitenv.INSPECTION_FAILED
@@ -301,11 +330,134 @@ def test_missing_gitdir_refuses_before_git(tmp_path, monkeypatch):
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     (checkout / ".git").write_text("gitdir: ../missing\n")
-    started = _forbid_subprocess(monkeypatch)
+    started = _forbid_repository_command(monkeypatch)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
         gitops.sh(["git", "status"], cwd=str(checkout))
     assert raised.value.key == gitenv.INSPECTION_FAILED
     assert started == []
+
+
+def test_config_reader_lists_common_and_worktree_files_with_hardened_env(
+    tmp_path, monkeypatch
+):
+    common = tmp_path / "common"
+    gitdir = common / "worktrees" / "topic"
+    gitdir.mkdir(parents=True)
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".git").write_text("gitdir: ../common/worktrees/topic\n")
+    (gitdir / "commondir").write_text("../..\n")
+    local = common / "config"
+    worktree = gitdir / "config.worktree"
+    local.touch()
+    worktree.touch()
+    monkeypatch.setenv("AUTOP_RUNNER_TOKEN", "runner-secret")
+    monkeypatch.setenv("AUTOP_ENROLL_TOKEN", "enroll-secret")
+    monkeypatch.delenv("AUTOP_TOKEN_SOCKET", raising=False)
+    monkeypatch.setenv("GIT_DIR", "/agent/repo")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/agent/config")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "include.path")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "/agent/config")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'include.path=/agent/config'")
+    calls = []
+
+    def run(argv, **kwargs):
+        assert argv[:3] == ["git", "config", "--file"]
+        assert argv[4:] == ["--no-includes", "--null", "--list"]
+        path = pathlib.Path(argv[3])
+        assert path.is_absolute()
+        calls.append(path.resolve())
+        env = kwargs["env"]
+        assert "AUTOP_RUNNER_TOKEN" not in env
+        assert "AUTOP_ENROLL_TOKEN" not in env
+        assert "GIT_DIR" not in env
+        assert "GIT_CONFIG_PARAMETERS" not in env
+        assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+        assert env["GIT_CONFIG_GLOBAL"] != "/agent/config"
+        assert env["GIT_CONFIG_COUNT"] == "2"
+        assert env["GIT_CONFIG_KEY_0"] == "core.fsmonitor"
+        assert env["GIT_CONFIG_VALUE_0"] == "false"
+        assert env["GIT_CONFIG_KEY_1"] == "core.hooksPath"
+        assert env["GIT_CONFIG_VALUE_1"] == "/dev/null"
+        assert kwargs["cwd"] == pathlib.Path(env["GIT_CONFIG_GLOBAL"]).parent
+        assert kwargs["cwd"] != checkout
+        assert kwargs["capture_output"] is True
+        assert kwargs["check"] is True
+        assert kwargs["timeout"] == 10
+        assert not kwargs.get("text")
+        output = (
+            b"core.bare\nfalse\0"
+            if path.resolve() == local
+            else b"core.sshcommand\n/private/program\0"
+        )
+        return subprocess.CompletedProcess(argv, 0, output, b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert gitenv.unsafe_local_config(checkout) == "core.sshcommand"
+    assert calls == [local, worktree]
+
+
+@pytest.mark.parametrize("output", [b"core.bare\nfalse", b"\nvalue\0", b"\xff\0"])
+def test_invalid_config_listing_refuses(tmp_path, monkeypatch, output):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    (metadata / "config").touch()
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, output),
+    )
+    assert gitenv.unsafe_local_config(tmp_path) == gitenv.INSPECTION_FAILED
+
+
+def test_empty_and_missing_config_are_allowed(tmp_path, monkeypatch):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert gitenv.unsafe_local_config(tmp_path) is None
+    assert calls == []
+    (metadata / "config").touch()
+    assert gitenv.unsafe_local_config(tmp_path) is None
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("section", ["include", 'includeIf "gitdir:**"'])
+def test_includes_are_listed_but_never_followed(tmp_path, section):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    included = tmp_path / "included"
+    included.write_text("[malformed\n")
+    (metadata / "config").write_text(f'[{section}]\npath = "{included}"\n')
+    # Following the include would produce an inspection failure, hiding its key.
+    assert gitenv.unsafe_local_config(tmp_path) == (
+        "include.path" if section == "include" else "includeif.gitdir:**.path"
+    )
+
+
+def test_nul_records_preserve_values_and_duplicate_keys(tmp_path):
+    metadata = tmp_path / ".git"
+    metadata.mkdir()
+    config = metadata / "config"
+    config.write_text(
+        '[core]\ndescription = "one\\ntwo\r"\n'
+        + '[filter "lfs"]\nrequired\nprocess = git-lfs filter-process\n'
+        + '[alias]\nsafe = status\nsafe = "!/private/program\\nargument"\n'
+    )
+    entries = gitenv._optional_config(config)
+    assert entries[0] == ("core.description", "one\ntwo\r")
+    assert entries[1] == ("filter.lfs.required", "true")
+    assert entries[-2:] == [
+        ("alias.safe", "status"),
+        ("alias.safe", "!/private/program\nargument"),
+    ]
+    assert gitenv.unsafe_local_config(tmp_path) == "alias.safe"
 
 
 def test_standard_lfs_filter_is_allowed(tmp_path):
@@ -344,7 +496,7 @@ def test_runner_git_env_has_no_runner_credential():
     "key,command", [("uploadpack", "fetch"), ("receivepack", "push")]
 )
 @pytest.mark.parametrize("worktree", [False, True])
-def test_transport_commands_refused_without_starting_git(
+def test_transport_commands_refused_before_repository_command(
     tmp_path, monkeypatch, key, command, worktree
 ):
     repo = tmp_path / "repo"
@@ -354,7 +506,7 @@ def test_transport_commands_refused_without_starting_git(
     target = metadata / ("config.worktree" if worktree else "config")
     with target.open("a") as stream:
         stream.write(f'[remote "origin"]\n{key} = /secret/program\n')
-    started = _forbid_subprocess(monkeypatch)
+    started = _forbid_repository_command(monkeypatch)
     with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
         gitops.sh(["git", command, "origin"], cwd=str(repo))
     assert str(error.value) == f"unsafe repository configuration: remote.origin.{key}"

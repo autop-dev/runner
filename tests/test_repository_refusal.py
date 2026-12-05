@@ -1,6 +1,7 @@
 """Spec 095 US4 S15: executor fallbacks must preserve repository refusals."""
 
 from contextlib import nullcontext
+from subprocess import CompletedProcess
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -36,9 +37,21 @@ def unsafe(tmp_path, monkeypatch):
     path = tmp_path / "unsafe"
     (path / ".git").mkdir(parents=True)
     (path / ".git/config").write_text(f'[remote "origin"]\nuploadpack = {VALUE}\n')
-    # No regression in this module may start Git or a provider process.
+    # Stub the read-only config listing; no repository/agent command may run.
     subprocess = Mock(side_effect=AssertionError("unexpected subprocess"))
-    monkeypatch.setattr(gitops.subprocess, "run", subprocess)
+
+    def run(argv, **kwargs):
+        if argv[:3] == ["git", "config", "--file"]:
+            assert argv[3:] == [
+                str(path / ".git/config"),
+                "--no-includes",
+                "--null",
+                "--list",
+            ]
+            return CompletedProcess(argv, 0, f"{KEY}\n{VALUE}\0".encode(), b"")
+        return subprocess(argv, **kwargs)
+
+    monkeypatch.setattr(gitops.subprocess, "run", run)
 
     def refuse(*args, **kwargs):
         gitops.sh(["git", "status", "--porcelain"], cwd=str(path), env={})

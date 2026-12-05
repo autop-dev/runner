@@ -1773,3 +1773,25 @@ value escape decoding remains separate. This matches Git's `get_next_char`
 and `get_extended_base_var` rules. Rejected: Python's universal newlines,
 `splitlines()` and value decoding for subsection names, because each can
 conceal an executable key or an external transport from pre-Git inspection.
+
+### 2026-12-05 — R059: Git reads repository configuration for inspection
+
+Follow spec 095 plan §4 and the instruction on runner PR #2, comment
+7426924490: replace the handwritten config parser with Git's own reader.
+List each existing common/local and worktree config with explicit `--file`,
+`--no-includes`, `--null` and `--list`, under `runner_git_env`, from the
+runner-private config directory outside the checkout. Capture bytes so value
+newlines remain intact; split only Git's NUL record and first LF key/value
+delimiters. Keep the unsafe-key policy and exact standard LFS allowance.
+Unlistable files, timeouts, invalid output and decode failures refuse with
+the fixed inspection-failed reason, without exposing Git's error output.
+
+This supersedes the parser implementations recorded in R057/R058, retaining
+their comment, physical-newline and subsection-escape refusal regressions
+against the Git reader. S15's no-Git assertion now excludes only this hardened
+read-only listing; the requested repository command must never start after
+a refusal. Existing offline Git fixtures exercise actual parsing, as required
+by this review; subprocess fakes cover the command/environment contract,
+listing failures and executor refusal propagation. No network or provider
+CLI is involved. Rejected: continuing to duplicate Git's syntax in Python,
+or using implicit config scopes that could follow untrusted includes.

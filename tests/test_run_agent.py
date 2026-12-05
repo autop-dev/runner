@@ -1216,6 +1216,22 @@ def test_push_callback_repository_refusal_stops_agent_and_names_key(
     monkeypatch.setattr(FakePopen, "kill", lambda self: stopped.append(self.pid))
     claude_popen(stdout=_PUSH_THEN_HANG_EVENT)
 
+    def list_config(argv, **kwargs):
+        assert argv == [
+            "git",
+            "config",
+            "--file",
+            str(unsafe / ".git/config"),
+            "--no-includes",
+            "--null",
+            "--list",
+        ]
+        return subprocess.CompletedProcess(
+            argv, 0, b"remote.origin.uploadpack\n/private/program\0", b""
+        )
+
+    monkeypatch.setattr(gitenv.subprocess, "run", list_config)
+
     def refuse():
         gitenv.refuse_unsafe_local_config(unsafe)
 

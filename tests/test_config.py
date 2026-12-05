@@ -42,6 +42,14 @@ def test_discovery_skips_unsafe_clone_and_keeps_healthy_sibling(
     calls = []
 
     def run(argv, **kwargs):
+        if argv[:3] == ["git", "config", "--file"]:
+            assert argv[4:] == ["--no-includes", "--null", "--list"]
+            output = (
+                b"remote.origin.uploadpack\n/secret/program\0"
+                if pathlib.Path(argv[3]).parent.parent.name == "bad"
+                else b"remote.origin.url\nhttps://github.com/acme/good\0"
+            )
+            return subprocess.CompletedProcess(argv, 0, output, b"")
         calls.append(argv)
         assert argv[2] == str(repos / "good")
         return subprocess.CompletedProcess(argv, 0, "https://github.com/acme/good", "")

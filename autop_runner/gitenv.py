@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import os
 import pathlib
-import re
 import shutil
 import stat
+import subprocess
 import tempfile
 import threading
 from collections.abc import Mapping
@@ -43,12 +43,6 @@ _LFS = {
     "filter.lfs.required": "true",
 }
 INSPECTION_FAILED = "inspection failed"
-_SECTION = re.compile(
-    r"^\[\s*([A-Za-z0-9][A-Za-z0-9.-]*)"
-    r'(?:\s+"((?:\\.|[^"\\])*)")?\s*\]\s*(?:[#;].*)?$'
-)
-_VARIABLE = re.compile(r"^([A-Za-z][A-Za-z0-9-]*)(?:\s*=\s*(.*))?$")
-
 GIT_LOCATION_KEYS = frozenset(
     {
         "GIT_DIR",
@@ -237,94 +231,7 @@ def _unsafe(key: str, value: str) -> bool:
     )
 
 
-def _decode_value(raw: str) -> str:
-    out: list[str] = []
-    quoted = False
-    escaped = False
-    escapes = {"n": "\n", "t": "\t", "b": "\b", "\\": "\\", '"': '"'}
-    for char in raw.strip():
-        if escaped:
-            if char not in escapes:
-                raise ValueError("invalid git config escape")
-            out.append(escapes[char])
-            escaped = False
-        elif char == "\\":
-            escaped = True
-        elif char == '"':
-            quoted = not quoted
-        elif not quoted and char in "#;":
-            break
-        else:
-            out.append(char)
-    if escaped or quoted:
-        raise ValueError("unterminated git config value")
-    return "".join(out).rstrip()
-
-
-def _entries(text: str) -> list[tuple[str, str]]:
-    logical: list[str] = []
-    pending = ""
-    # Git recognizes LF and CRLF only. Bare CR and Unicode line separators
-    # remain value content; splitting on them can invent a different section.
-    for physical in text.replace("\r\n", "\n").split("\n"):
-        line = pending + physical
-        # Comments end at the physical newline, even when their text ends in
-        # a backslash. Scan the accumulated value so quotes spanning a real
-        # continuation still protect literal comment characters.
-        quoted = escaped = False
-        for index, char in enumerate(line):
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                quoted = not quoted
-            elif not quoted and char in "#;":
-                line = line[:index]
-                break
-        trailing = len(line) - len(line.rstrip("\\"))
-        if trailing % 2:
-            pending = line[:-1]
-            continue
-        logical.append(line)
-        pending = ""
-    if pending:
-        raise ValueError("unterminated git config continuation")
-
-    section: tuple[str, str | None] | None = None
-    entries: list[tuple[str, str]] = []
-    for raw_line in logical:
-        line = raw_line.strip()
-        if not line or line.startswith(("#", ";")):
-            continue
-        match = _SECTION.fullmatch(line)
-        if match:
-            # In subsection names a backslash quotes the next character
-            # literally (e.g. \t becomes t), unlike value escape decoding.
-            subsection = (
-                re.sub(r"\\(.)", r"\1", match.group(2))
-                if match.group(2) is not None
-                else None
-            )
-            section = (match.group(1), subsection)
-            continue
-        if section is None:
-            raise ValueError("git config variable outside section")
-        match = _VARIABLE.fullmatch(line)
-        if not match:
-            raise ValueError("invalid git config variable")
-        name, raw_value = match.groups()
-        prefix = section[0]
-        if section[1] is not None:
-            prefix += f".{section[1]}"
-        value = raw_value if raw_value is not None else "true"
-        entries.append((f"{prefix}.{name}", _decode_value(value)))
-    return entries
-
-
 def _read_text(path: pathlib.Path) -> str:
-    # Universal-newline decoding would turn a bare CR into an invented LF
-    # before _entries can apply Git's physical-line rules.
     return path.read_text(encoding="utf-8", newline="")
 
 
@@ -335,7 +242,39 @@ def _optional_config(path: pathlib.Path) -> list[tuple[str, str]]:
         return []
     if not stat.S_ISREG(mode):
         raise OSError(f"git config is not a regular file: {path}")
-    return _entries(_read_text(path))
+    env = runner_git_env()
+    # Explicit-file mode with includes disabled only reads this file. Run
+    # outside the checkout so discovery cannot load its configuration first.
+    result = subprocess.run(
+        [
+            "git",
+            "config",
+            "--file",
+            str(path.absolute()),
+            "--no-includes",
+            "--null",
+            "--list",
+        ],
+        cwd=pathlib.Path(env["GIT_CONFIG_GLOBAL"]).parent,
+        env=env,
+        capture_output=True,
+        check=True,
+        timeout=10,
+    )
+    # Git frames each record as key LF value NUL (or key NUL for a boolean
+    # without a value). Binary capture preserves embedded CR/LF in values.
+    output = result.stdout
+    if output and not output.endswith(b"\0"):
+        raise ValueError("unterminated git config listing")
+    entries = []
+    for record in output.split(b"\0")[:-1]:
+        key, separator, value = record.partition(b"\n")
+        if not key:
+            raise ValueError("empty git config key")
+        entries.append(
+            (key.decode("utf-8"), value.decode("utf-8") if separator else "true")
+        )
+    return entries
 
 
 def _git_dirs(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -378,7 +317,7 @@ def _git_dirs(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
 
 
 def unsafe_local_config(path: pathlib.Path) -> str | None:
-    """Inspect config without Git; return the first unsafe key or failure marker."""
+    """List each config with hardened Git; return an unsafe key or failure marker."""
     path = pathlib.Path(path)
     try:
         (path / ".git").stat()
@@ -395,7 +334,7 @@ def unsafe_local_config(path: pathlib.Path) -> str | None:
             for key, value in _optional_config(config_path):
                 if _unsafe(key, value):
                     return key
-    except (OSError, UnicodeError, ValueError):
+    except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
         return INSPECTION_FAILED
     return None
 
