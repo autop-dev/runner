@@ -46,7 +46,11 @@ def test_alternate_refs_command_refused_before_fetch_marker(
     # Permit only this disposable transport for the positive execution probe;
     # production now independently blocks local transports (R065).
     _git(
-        repo, "-c", "protocol.file.allow=always", *command, env=gitenv.runner_git_env()
+        repo,
+        "-c",
+        "protocol.file.allow=always",
+        *command,
+        env={**gitenv.runner_git_env(), "GIT_ALLOW_PROTOCOL": "file"},
     )
     assert marker.exists()
     marker.unlink()

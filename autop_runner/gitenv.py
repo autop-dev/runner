@@ -52,6 +52,10 @@ HARDENING = (
     # Inline submodule diffs launch uninspected child Git commands, even for
     # deleted gitlinks that no longer appear in the current index.
     ("diff.submodule", "short"),
+    ("diff.ignoreSubmodules", "dirty"),
+    # Fetch must not start maintenance (including older Git auto-gc).
+    ("maintenance.auto", "false"),
+    ("gc.auto", "0"),
     # Local transport children discard command-scope hardening before loading
     # the destination's config/hooks. Refuse paths and file:// after rewrites.
     ("protocol.file.allow", "never"),
@@ -61,6 +65,107 @@ _LFS = {
     "filter.lfs.smudge": "git-lfs smudge -- %f",
     "filter.lfs.process": "git-lfs filter-process",
     "filter.lfs.required": "true",
+}
+# Exact keys only: no entire namespace is trusted. Keep this list aligned with
+# the accepted-key inventory in DECISIONS R066. Signing/recursion/maintenance
+# switches here are inert for runner Git because HARDENING overrides them.
+_LOCAL_KEYS = frozenset(
+    [
+        "core.repositoryformatversion",
+        "core.filemode",
+        "core.bare",
+        "core.logallrefupdates",
+        "core.ignorecase",
+        "core.precomposeunicode",
+        "core.symlinks",
+        "core.worktree",
+        "core.sharedrepository",
+        "core.autocrlf",
+        "core.eol",
+        "core.safecrlf",
+        "core.quotepath",
+        "core.whitespace",
+        "core.abbrev",
+        "core.compression",
+        "core.bigfilethreshold",
+        "core.untrackedcache",
+        "core.sparsecheckout",
+        "core.sparsecheckoutcone",
+        "core.description",
+        "extensions.worktreeconfig",
+        "extensions.objectformat",
+        "extensions.refstorage",
+        "extensions.partialclone",
+        "user.name",
+        "user.email",
+        "user.useconfigonly",
+        "user.signingkey",
+        "init.defaultbranch",
+        "branch.autosetupmerge",
+        "branch.autosetuprebase",
+        "branch.sort",
+        "commit.gpgsign",
+        "commit.cleanup",
+        "tag.gpgsign",
+        "tag.forcesignannotated",
+        "gpg.format",
+        "remote.pushdefault",
+        "fetch.prune",
+        "fetch.prunetags",
+        "fetch.recursesubmodules",
+        "pull.rebase",
+        "pull.ff",
+        "push.default",
+        "push.autosetupremote",
+        "push.recursesubmodules",
+        "diff.submodule",
+        "diff.ignoresubmodules",
+        "diff.algorithm",
+        "diff.renames",
+        "diff.renamelimit",
+        "diff.context",
+        "diff.mnemonicprefix",
+        "diff.noprefix",
+        "diff.colormoved",
+        "status.showuntrackedfiles",
+        "status.branch",
+        "status.short",
+        "status.relativepaths",
+        "submodule.recurse",
+        "submodule.active",
+        "gc.auto",
+        "gc.autopacklimit",
+        "gc.autodetach",
+        "gc.cruftpacks",
+        "maintenance.auto",
+        "maintenance.autodetach",
+        "maintenance.strategy",
+        "maintenance.gc.enabled",
+        "lfs.repositoryformatversion",
+        "color.ui",
+        "color.diff",
+        "color.status",
+        "color.branch",
+    ]
+)
+# Subsection names may contain dots; match only the section and final variable.
+_LOCAL_SUBSECTION_KEYS = {
+    "remote": frozenset(
+        [
+            "url",
+            "pushurl",
+            "fetch",
+            "push",
+            "mirror",
+            "tagopt",
+            "prune",
+            "prunetags",
+            "promisor",
+            "partialclonefilter",
+        ]
+    ),
+    "branch": frozenset(["remote", "merge", "pushremote", "rebase", "description"]),
+    "submodule": frozenset(["url", "active", "fetchrecursesubmodules", "ignore"]),
 }
 INSPECTION_FAILED = "inspection failed"
 GIT_LOCATION_KEYS = frozenset(
@@ -177,6 +282,9 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     for key in RUNNER_CREDENTIAL_KEYS:
         env.pop(key, None)
     env["GIT_CONFIG_NOSYSTEM"] = "1"
+    # Replace inherited policy too. Git enforces this after URL rewriting and
+    # for explicit command destinations, before launching a transport helper.
+    env["GIT_ALLOW_PROTOCOL"] = "https:ssh"
     with _config_lock:
         if RUNNER_GITCONFIG is None:
             write_runner_gitconfig()
@@ -194,70 +302,23 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
 
 def _unsafe(key: str, value: str) -> bool:
     key = key.lower()
-    if key.startswith("filter.lfs."):
-        return key not in _LFS or value != _LFS[key]
-    if key.startswith("alias."):
-        return value.lstrip().startswith("!")
-    if key in {"protocol.allow", "protocol.ext.allow"}:
-        return True
-    exact = {
-        "core.fsmonitor",
-        "core.hookspath",
-        "core.sshcommand",
-        "core.gitproxy",
-        "core.askpass",
-        "core.editor",
-        "core.pager",
-        "core.alternaterefscommand",
-        "gc.recentobjectshook",
-        "sequence.editor",
-        "diff.external",
-        "gpg.program",
-        "gpg.ssh.defaultkeycommand",
-        "uploadpack.packobjectshook",
-        "lfs.standalonetransferagent",
-    }
-    if key in exact:
-        return True
-    parts = key.split(".")
-    return (
-        key.startswith(("credential.", "include.", "includeif.", "filter."))
-        or (len(parts) >= 3 and parts[0] == "hook" and parts[-1] == "command")
-        or (
-            len(parts) >= 3
-            and parts[0] == "remote"
-            and parts[-1] in {"uploadpack", "receivepack", "vcs"}
-        )
-        or (
-            len(parts) >= 4
-            and parts[:2] == ["lfs", "extension"]
-            and parts[-1] in {"clean", "smudge"}
-        )
-        or (
-            len(parts) >= 4
-            and parts[:2] == ["lfs", "customtransfer"]
-            and parts[-1] == "path"
-        )
-        or (
-            len(parts) >= 3
-            and parts[0] == "remote"
-            and parts[-1] in {"url", "pushurl"}
-            and value.lower().startswith("ext::")
-        )
-        or (
-            len(parts) >= 3
-            and parts[0] == "url"
-            and parts[-1] in {"insteadof", "pushinsteadof"}
-            and parts[1].lower().startswith("ext::")
-        )
-        or (
-            len(parts) >= 3
-            and parts[0] == "diff"
-            and parts[-1] in {"textconv", "command"}
-        )
-        or (len(parts) >= 3 and parts[0] == "merge" and parts[-1] == "driver")
-        or (len(parts) >= 3 and parts[0] == "gpg" and parts[-1] == "program")
-    )
+    if key in _LFS:
+        return value != _LFS[key]
+    if key in _LOCAL_KEYS:
+        return False
+    section, separator, rest = key.partition(".")
+    subsection, dot, variable = rest.rpartition(".")
+    if (
+        separator
+        and dot
+        and subsection
+        and variable in _LOCAL_SUBSECTION_KEYS.get(section, ())
+    ):
+        # Even helpers named after an allowed protocol are unnecessary.
+        # Ordinary URLs (including IPv6 SSH) and scp-style SSH are fine;
+        # Git's transport allowlist rejects paths, file and other schemes.
+        return variable in {"url", "pushurl"} and bool(re.match(r"^[^/:]+::", value))
+    return True
 
 
 def _read_text(path: pathlib.Path) -> str:

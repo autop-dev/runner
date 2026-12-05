@@ -1972,3 +1972,82 @@ Their protocol whitelist survives credential-shim children and excludes
 network transports; new transport regressions exercise the unmodified
 runner policy. No network,
 provider CLI, agent-environment or protocol change. No core flow is ported.
+
+### 2026-12-05 — R066: allowlist runner repository config and network transports
+
+For spec 095 US4 / FR-010–FR-012 and PR #2 comment 7438042631, supersede
+R065's incremental refused-key list with an explicit allowlist. FR-012 is a
+minimum; unknown keys, including unknown variables in otherwise accepted
+sections, refuse with only the key and never its value. Continue using Git's
+explicit-file, no-includes, NUL-delimited reader for both local and worktree
+config. Subsection names may contain dots; only their final variable is
+matched. Exact standard LFS filter values remain the sole executable-config
+exception. All aliases, includes, URL rewrites and protocol settings refuse.
+
+Accepted keys (case insensitive, as in the previous inspection):
+
+- Repository layout and inert core preferences: `core.repositoryformatversion`,
+  `core.filemode`, `core.bare`, `core.logallrefupdates`, `core.ignorecase`,
+  `core.precomposeunicode`, `core.symlinks`, `core.worktree`,
+  `core.sharedrepository`, `core.autocrlf`, `core.eol`, `core.safecrlf`,
+  `core.quotepath`, `core.whitespace`, `core.abbrev`, `core.compression`,
+  `core.bigfilethreshold`, `core.untrackedcache`, `core.sparsecheckout`,
+  `core.sparsecheckoutcone`, `core.description`; `extensions.worktreeconfig`,
+  `extensions.objectformat`, `extensions.refstorage`, `extensions.partialclone`.
+- Identity and branch preferences: `user.name`, `user.email`, `user.useconfigonly`,
+  `user.signingkey`, `init.defaultbranch`, `branch.autosetupmerge`,
+  `branch.autosetuprebase`, `branch.sort`; `branch.<name>.{remote,merge,pushremote,
+  rebase,description}`.
+- Remotes: `remote.<name>.{url,pushurl,fetch,push,mirror,tagopt,prune,prunetags,
+  promisor,partialclonefilter}`. Helper-form URL values (`<helper>::...`) refuse,
+  including helper names that match an allowed protocol. URL values otherwise
+  pass inspection; Git enforces transport policy when connecting.
+- Fetch/pull/push: `remote.pushdefault`, `fetch.prune`, `fetch.prunetags`, `fetch.recursesubmodules`,
+  `pull.rebase`, `pull.ff`, `push.default`, `push.autosetupremote`,
+  `push.recursesubmodules`.
+- Signing and cleanup preferences: `commit.gpgsign`, `commit.cleanup`,
+  `tag.gpgsign`, `tag.forcesignannotated`, `gpg.format`. Runner command-scope
+  overrides keep signing disabled regardless of these values.
+- Diff/status/color: `diff.submodule`, `diff.ignoresubmodules`, `diff.algorithm`,
+  `diff.renames`, `diff.renamelimit`, `diff.context`, `diff.mnemonicprefix`,
+  `diff.noprefix`, `diff.colormoved`, `status.showuntrackedfiles`, `status.branch`,
+  `status.short`, `status.relativepaths`, `color.ui`, `color.diff`, `color.status`,
+  `color.branch`.
+- Submodules: `submodule.recurse`, `submodule.active`,
+  `submodule.<name>.{url,active,fetchrecursesubmodules,ignore}`. Recursion remains
+  disabled at command scope; populated submodules still refuse before status.
+- Maintenance preferences: `gc.auto`, `gc.autopacklimit`, `gc.autodetach`,
+  `gc.cruftpacks`, `maintenance.auto`, `maintenance.autodetach`,
+  `maintenance.strategy`, `maintenance.gc.enabled`. Automatic maintenance is
+  disabled at command scope, including older auto-gc paths.
+- LFS: `lfs.repositoryformatversion`; `filter.lfs.clean=git-lfs clean -- %f`,
+  `filter.lfs.smudge=git-lfs smudge -- %f`,
+  `filter.lfs.process=git-lfs filter-process`, `filter.lfs.required=true`.
+
+Set `GIT_ALLOW_PROTOCOL=https:ssh` in every runner Git environment, replacing
+inherited values. Git enforces this after URL rewriting and for explicit
+command destinations. No production local-transport exception is needed;
+tests of unrelated behavior retain their test-only offline environment patch.
+Transport regressions use the unchanged production rule. See
+[Git's protocol allowlist](https://git-scm.com/docs/git#Documentation/git.txt-GITALLOWPROTOCOL).
+
+Keep `diff.submodule=short` and add `diff.ignoreSubmodules=dirty` at command
+scope: ignore child worktree dirt without hiding committed/staged gitlink
+changes. This also covers retained, ignored child checkouts after the gitlink
+has been removed from the index. Status's explicit inspection and refusal
+remain intact. See [Git diff submodule settings](https://git-scm.com/docs/git-config#Documentation/git-config.txt-diffignoreSubmodules).
+
+Set `maintenance.auto=false` and `gc.auto=0` at command scope so runner fetch
+cannot launch automatic collection even when inspection is bypassed. The
+existing recent-objects-hook regression now proves both pre-command refusal
+and maintenance suppression before re-enabling collection for its positive
+marker probe. See [Git automatic maintenance](https://git-scm.com/docs/git-config#Documentation/git-config.txt-maintenanceauto).
+
+Rejected: adding individual executable keys as reviews discover them, a
+configurable production file-transport exemption for tests, and ignoring all
+submodule changes (which would lose review evidence). Retain every earlier
+regression; add unknown-key/subsection refusal, fresh clone + tracking worktree
+compatibility with/without standard LFS config, explicit forbidden transports,
+helper-form URLs, and dirty-child diff marker tests. LFS compatibility uses
+standard written config without requiring an installed binary or network.
+No core flow is ported, agent configuration changed, or wire protocol changed.

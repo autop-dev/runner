@@ -107,16 +107,22 @@ def test_recent_objects_hook_refused_before_fetch_collection(
         )
         assert not started
         assert not marker.exists()
-    # The unchanged packs still trigger foreground automatic collection from
-    # fetch, proving this was an executable fixture. Permit its local source
-    # only for this positive probe; every other runner override stays active.
+    # Bypass inspection to prove command-scope maintenance suppression too.
+    # Permit only the disposable file transport; retain all other overrides.
+    offline = {**gitenv.runner_git_env(), "GIT_ALLOW_PROTOCOL": "file"}
+    _git(repo, "fetch", "origin", env=offline)
+    assert not marker.exists()
+    assert len(list(packs.glob("*.pack"))) == 2
+    # Re-enable automatic maintenance only for the positive execution probe.
     _git(
         repo,
         "-c",
-        "protocol.file.allow=always",
+        "maintenance.auto=true",
+        "-c",
+        "gc.auto=1",
         "fetch",
         "origin",
-        env=gitenv.runner_git_env(),
+        env=offline,
     )
     assert marker.exists()
 
@@ -174,13 +180,21 @@ def test_runner_push_refuses_local_receive_hook(tmp_path, config_name, destinati
             "-c",
             "protocol.file.allow=always",
             *command,
-            env=gitenv.runner_git_env(),
+            env={**gitenv.runner_git_env(), "GIT_ALLOW_PROTOCOL": "file"},
         )
     assert marker.exists()
     marker.unlink()
-    result = gitops.sh(["git", *command], cwd=str(repo))
-    assert result.returncode != 0
-    assert "transport 'file' not allowed" in result.stderr
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as refused:
+        gitops.sh(["git", *command], cwd=str(repo))
+    assert refused.value.key == (
+        f"url.{remote}.{'insteadof' if destination == 'rewrite' else 'pushinsteadof'}"
+        if destination in {"rewrite", "push-rewrite"}
+        else "protocol.file.allow"
+    )
+    # Independently prove the transport boundary, even without inspection.
+    with pytest.raises(subprocess.CalledProcessError) as blocked:
+        _git(repo, *command, env=gitenv.runner_git_env())
+    assert "transport 'file' not allowed" in blocked.value.stderr
     assert not marker.exists()
     assert not (remote / "refs/heads/probe").exists()
 
