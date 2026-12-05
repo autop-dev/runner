@@ -64,13 +64,20 @@ def sh(
     env: dict | None = None,
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess:
-    command_env = (
-        gitenv.runner_repository_env(
-            pathlib.Path(cwd), env, status=args[1:2] == ["status"]
+    command_env = gitenv.runner_git_env(env)
+    if args and pathlib.Path(args[0]).name == "git":
+        target = pathlib.Path(cwd or pathlib.Path.cwd())
+        index = 1
+        # This internal wrapper accepts only -C before the subcommand. Other
+        # global options could override the inspected paths or hardening.
+        while args[index : index + 1] == ["-C"] and index + 1 < len(args):
+            target = (target / args[index + 1]).resolve()
+            index += 2
+        if index >= len(args) or args[index].startswith("-"):
+            raise gitenv.UnsafeRepositoryConfig("runner Git arguments")
+        command_env = gitenv.runner_repository_env(
+            target, env, status=args[index] == "status"
         )
-        if args[:1] == ["git"] and cwd is not None
-        else gitenv.runner_git_env(env)
-    )
     return subprocess.run(
         args,
         cwd=cwd,

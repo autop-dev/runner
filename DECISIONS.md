@@ -2072,3 +2072,41 @@ missing metadata; and propagation through the Codex tool call to job failure.
 Retain the earlier executable-marker probes for the Claude command guard
 alongside the stricter runner-account refusal assertions. No core flow is
 ported and no protocol or provider credential handling changes.
+
+### 2026-12-05 — R068: inventory and guard every Git launch surface
+
+For spec 095 US4 and PR #2 instruction 7439846544, retain R067's audit-tool
+fix and record all direct Git entry points, callbacks, mixed-account shims,
+agent tools/hooks and generated shell in `docs/runner-git-launches.md`.
+Runner Git uses inspection and binding; fresh clones and the explicit-file
+inspection/exec-path bootstrap use hardened environments without recursive
+checkout inspection. Agent-owned Git retains its spec exemption. The
+one-off root ownership migration is explicitly outside runner-account job
+scope, and is pinned in the inventory rather than silently omitted.
+
+Close the shared `gitops.sh` fallback: omitted cwd must still inspect the
+current checkout; resolve successive `-C` paths before inspection, recognize
+absolute Git executables, and refuse unsupported global options which could
+replace the inspected paths or hardening. Existing executor callers use no
+other global options. Rejecting them is preferable to partially parsing
+Git's global option/config surface.
+
+The inventory also found setup's agent-authored verification shell running
+under the runner account. Start it through the existing registered agent
+session helper with `Isolation.child_kwargs`, and signal/clean up as that
+account. Its own Git is then agent Git, as intended by the spec; shared mode
+retains the existing explicit shared/direct-host semantics. Session admission
+precedes shell execution and the broker forgets the session after cleanup.
+Rejected: trying to recognize/sanitize Git inside arbitrary shell commands,
+or globally hardening agent Git and changing its hooks/configuration.
+
+A closed source inventory pins whole ASTs of process-capable modules and
+shell/template bytes, with a reason per entry. New aliases, injected
+callbacks, exec paths, scripts and changes to existing dynamic wrappers fail
+until reviewed; mutation regressions prove the detector and behavior tests
+cover cwd selection/refusal and shell ownership/cleanup. This conservative
+tripwire intentionally requires review of some non-Git edits. It is not a
+static proof against obfuscated/dynamically loaded code. Rejected: a grep
+for literal subprocess Git argv or a blanket exemption of hook/tool files,
+which would miss the audit-tools class again. No core function is ported,
+protocol changes or agent Git configuration changes are introduced.

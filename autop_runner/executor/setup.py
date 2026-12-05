@@ -10,7 +10,6 @@ denied (control spec 044 research §4, decision of 2026-10-20).
 
 from __future__ import annotations
 
-import os
 import pathlib
 import signal
 import subprocess
@@ -22,6 +21,7 @@ from typing import Any
 
 from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
+from autop_runner.credentials.broker import for_env
 from autop_runner.executor import (
     authoring,
     flowkit,
@@ -33,7 +33,9 @@ from autop_runner.executor import (
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.routing import AgentConfig, reclassified
 from autop_runner.executor.runtime import resume_session_args, run_agent
+from autop_runner.executor.runtime_prep import popen_registered_session
 from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.isolation import SHARED, Isolation
 from autop_runner.worker import LeaseSession, Outcome
 
 NOT_PREPARED = "control repository not prepared on this runner"
@@ -188,7 +190,9 @@ def make_setup_executor(
                         else (None, None)
                     )
                 if result is not None and result.get("kind") == "plan":
-                    _verify(result, worktrees, env, session.abort, sink)
+                    _verify(
+                        result, worktrees, env, session.abort, sink, settings.isolation
+                    )
             cap = cfg.max_turns
             if flowkit.cancelled(outcome, session):
                 return Outcome(
@@ -315,6 +319,7 @@ def _verify(
     env: dict[str, str],
     abort,
     sink=None,
+    isolation: Isolation = SHARED,
 ) -> None:
     """Attach receiver-measured command statuses; command output stays local."""
     started = time.monotonic()
@@ -327,7 +332,7 @@ def _verify(
         verification = []
         write["verification"] = verification
         for command in commands:
-            item = _verify_one(command, wt, env, abort, started)
+            item = _verify_one(command, wt, env, abort, started, isolation)
             verification.append(item)
             if sink is not None:
                 sink.update(setup_verification={"repo": repo, **item})
@@ -341,6 +346,7 @@ def _verify_one(
     env: dict[str, str],
     abort,
     budget_started: float,
+    isolation: Isolation = SHARED,
 ) -> dict[str, Any]:
     name, text = str(command.get("name") or ""), str(command.get("command") or "")
     item: dict[str, Any] = {
@@ -366,14 +372,20 @@ def _verify_one(
     deadline = min(command_deadline, budget_deadline)
     # `Popen`, not `subprocess.run` (R027): the PID is what lets a timeout, the
     # budget or a cancel end the whole process group (FR-025).
+    token_broker = for_env(env)
     try:
-        proc = subprocess.Popen(
+        # These are agent-authored shell commands, including arbitrary Git.
+        # Run them as the agent, with the same broker admission as its CLI.
+        proc = popen_registered_session(
             ["bash", "-lc", text],
+            token_broker=token_broker,
+            isolation=isolation,
             cwd=wt,
             env=env,
             start_new_session=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            **isolation.child_kwargs(),
         )
     except OSError:
         return item
@@ -396,19 +408,23 @@ def _verify_one(
     finally:
         # A shell may exit while background jobs remain in its session; the
         # verification owns that whole process group, finished or not.
-        _kill_group(proc)
+        try:
+            _kill_group(proc, isolation)
+        finally:
+            if token_broker is not None:
+                token_broker.forget_session(proc.pid)
     item["seconds"] = round(max(0.0, time.monotonic() - command_started), 3)
     return item
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
+def _kill_group(proc: subprocess.Popen, isolation: Isolation = SHARED) -> None:
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        isolation.signal_process_group(proc.pid, signal.SIGKILL)
     except OSError:
         pass
     finally:
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            proc.kill()
+            isolation.kill_process(proc)
             proc.wait()
