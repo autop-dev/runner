@@ -17,6 +17,8 @@ or a `log.diffMerges=remerge` default re-merges, running configured merge
 drivers;
 `--submodule=diff` enters retained child checkouts whose external diff and
 textconv programs are not protected by the parent's flags;
+`ls-files --recurse-submodules` enters uninspected child repositories, where
+expanding a sparse index can fetch missing objects using child configuration;
 `ls-files --modified` (`-m`, alone or bundled) compares worktree content with
 the index, running a configured clean filter for a stat-dirty or racily
 clean entry),
@@ -50,8 +52,8 @@ _REFUSED = (
     "alternate-refs",
     "submodule",
 )
-# `ls-files` options that compare worktree content, running clean filters.
-_LS_FILES_REFUSED = ("modified",)
+# `ls-files` options that run clean filters or enter uninspected children.
+_LS_FILES_REFUSED = ("modified", "recurse-submodules")
 _LS_FILES_SHORT_REFUSED = frozenset("m")
 # Named formats Git defines itself; any other name is a `pretty.<name>` alias.
 _FORMATS = frozenset(
@@ -78,7 +80,8 @@ REASON = (
     "once at most), without a pipeline, redirection, substitution, glob, "
     "--output, --ext-diff, --textconv, --show-signature, --remerge-diff or "
     "--diff-merges, --indexed-objects, --alternate-refs or --submodule, nor "
-    "ls-files --modified or -m (nor an abbreviation or bundle of one), "
+    "ls-files --recurse-submodules, --modified or -m "
+    "(nor an abbreviation or bundle of one), "
     "a %G placeholder or a named format alias, and "
     "every tool stays inside your "
     "working directory. Use Read, Grep and Glob for files."
@@ -104,8 +107,8 @@ def _abbreviates(arg: str, options: tuple[str, ...]) -> bool:
 
 
 def _ls_files_refused(arg: str) -> bool:
-    """An `ls-files` option that compares worktree content: `--modified`,
-    an abbreviation, or `-m` alone or in a short-option bundle."""
+    """An `ls-files` option that compares worktree content or recurses,
+    including abbreviations and `-m` alone or in a short-option bundle."""
     if arg.startswith("--"):
         return _abbreviates(arg, _LS_FILES_REFUSED)
     return arg.startswith("-") and bool(_LS_FILES_SHORT_REFUSED & set(arg[1:]))

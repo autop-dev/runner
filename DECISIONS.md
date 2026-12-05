@@ -2128,3 +2128,22 @@ demonstrate execution with the override; guarded calls refuse before launch,
 and admitted patches preserve the deleted gitlink's object ID without running
 the marker. Update the reviewed guard fingerprint and launch inventory.
 No core flow is ported and no protocol or provider credential handling changes.
+
+### 2026-12-05 — R070: refuse recursive audit file listings
+
+For spec 095 US4 / FR-012 and PR #2 review 6204246581, reject
+`ls-files --recurse-submodules` and all its abbreviations in the shared audit
+guard before command launch. The explicit option bypasses the parent's
+recursion defaults and can expand a child sparse index, fetching a missing
+tree using uninspected child transport configuration. Reuse the existing
+long-option refusal policy; reject value-bearing forms as well. Rejected:
+recursive child inspection or a separate Git option parser for this repair.
+Ordinary nonrecursive listings continue to expose the parent gitlink.
+
+Offline marker regressions cover child local and worktree `core.sshCommand`:
+a positive control exercises the missing-tree fetch with the inspected,
+hardened parent environment; the configured transport only writes a marker
+and exits. AuditTools refuses every recursive-option prefix before launch,
+and an admitted staged listing retains the gitlink object ID without child
+execution. Update the reviewed guard fingerprint and launch inventory.
+No core flow is ported and no protocol or provider credential handling changes.

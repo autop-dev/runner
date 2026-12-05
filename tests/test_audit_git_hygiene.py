@@ -173,3 +173,74 @@ def test_audit_deleted_gitlink_refuses_inline_child_diff(
     assert f"-Subproject commit {oid}" in text
     assert not marker.exists()
     assert child.is_dir()
+
+
+@pytest.mark.parametrize("scope", ["local", "worktree"])
+def test_audit_recursive_listing_refuses_child_sparse_index_fetch(tmp_path, scope):
+    parent, child = _gitlink_repo(tmp_path)
+    for name in ("included", "excluded"):
+        (child / name).mkdir()
+        (child / name / "file").write_text(f"{name}\n")
+    _git(child, "add", "included", "excluded")
+    _git(child, "commit", "-m", "sparse directories")
+    oid = _git(child, "rev-parse", "HEAD").stdout.strip()
+    tree = _git(child, "rev-parse", "HEAD:excluded").stdout.strip()
+    _git(parent, "config", "-f", ".gitmodules", "submodule.repo.path", "repo")
+    _git(parent, "config", "-f", ".gitmodules", "submodule.repo.url", "./repo")
+    _git(parent, "config", "submodule.repo.active", "true")
+    _git(parent, "add", ".gitmodules")
+    _git(parent, "update-index", "--cacheinfo", f"160000,{oid},repo")
+    _git(parent, "commit", "-m", "register sparse child")
+    _git(child, "sparse-checkout", "init", "--cone", "--sparse-index")
+    _git(child, "sparse-checkout", "set", "included")
+    assert (
+        f"040000 {tree} 0\texcluded/"
+        in _git(child, "ls-files", "--sparse", "--stage").stdout
+    )
+
+    marker = tmp_path / "executed"
+    program = tmp_path / "child-ssh"
+    # No SSH or network I/O: the configured transport only creates a marker.
+    program.write_text(f"#!/bin/sh\n: > {shlex.quote(str(marker))}\nexit 1\n")
+    program.chmod(0o755)
+    _git(child, "config", f"--{scope}", "core.sshCommand", str(program))
+    _git(child, "config", "remote.origin.url", "ssh://offline.invalid/repo")
+    _git(child, "config", "remote.origin.promisor", "true")
+    (child / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
+    # Positive control: parent inspection and command-scope recursion settings
+    # cannot protect the child's missing-tree fetch from this CLI override.
+    probe = subprocess.run(
+        ["git", "-c", "core.fsmonitor=false", "ls-files", "--recurse-submodules"],
+        cwd=parent,
+        env=gitenv.runner_repository_env(parent, env),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert probe.returncode != 0, probe.stdout
+    assert marker.exists(), probe.stderr
+    marker.unlink()
+
+    run = Mock(wraps=subprocess.run)
+    tools = AuditTools(tmp_path, env, lambda _: None, run=run)
+    prefix = "git -C repo -c core.fsmonitor=false ls-files"
+    option = "recurse-submodules"
+    for length in range(1, len(option) + 1):
+        for suffix in ("", "=true"):
+            command = f"{prefix} --{option[:length]}{suffix}"
+            assert tools("git", {"command": command}) == (
+                False,
+                audit_bash_guard.REASON,
+            ), command
+            run.assert_not_called()
+            assert not marker.exists(), command
+    # Nonrecursive listing preserves gitlink evidence without reading the
+    # child's sparse index or fetching its missing object.
+    ok, text = tools("git", {"command": f"{prefix} --stage"})
+    assert ok, text
+    assert f"160000 {oid} 0\trepo" in text
+    assert "tracked" in text
+    assert not marker.exists()

@@ -1012,6 +1012,10 @@ def test_the_guard_admits_only_plain_git_reads_inside_the_scratch(
         "git -C api -c core.fsmonitor=false ls-files -m",
         "git -C api -c core.fsmonitor=false ls-files -cm",
         "git -C api -c core.fsmonitor=false ls-files -s -tmz",
+        # Recursion enters child repositories whose config was not inspected.
+        "git -C api -c core.fsmonitor=false ls-files --recurse-submodules",
+        "git -C api -c core.fsmonitor=false ls-files --recurse",
+        "git -C api -c core.fsmonitor=false ls-files --r",
         f"git -C /etc {PINNED} log --no-textconv",
         f"git -C ../.. {PINNED} log --no-textconv",
         f"git {PINNED} show --no-textconv ~/.ssh/id_rsa",
