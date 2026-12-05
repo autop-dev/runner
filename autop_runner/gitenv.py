@@ -207,6 +207,7 @@ def _unsafe(key: str, value: str) -> bool:
         "gpg.program",
         "gpg.ssh.defaultkeycommand",
         "uploadpack.packobjectshook",
+        "lfs.standalonetransferagent",
     }
     if key in exact:
         return True
@@ -216,13 +217,17 @@ def _unsafe(key: str, value: str) -> bool:
         or (
             len(parts) >= 3
             and parts[0] == "remote"
-            and parts[-1] in {"uploadpack", "receivepack"}
+            and parts[-1] in {"uploadpack", "receivepack", "vcs"}
         )
         or (
-            len(parts) >= 3
-            and parts[0] == "remote"
-            and parts[-1] == "vcs"
-            and value.lower() == "ext"
+            len(parts) >= 4
+            and parts[:2] == ["lfs", "extension"]
+            and parts[-1] in {"clean", "smudge"}
+        )
+        or (
+            len(parts) >= 4
+            and parts[:2] == ["lfs", "customtransfer"]
+            and parts[-1] == "path"
         )
         or (
             len(parts) >= 3
@@ -393,7 +398,10 @@ def refuse_unsafe_local_config(path: pathlib.Path) -> None:
 
 
 def runner_repository_env(
-    path: pathlib.Path, base: Mapping[str, str] | None = None
+    path: pathlib.Path,
+    base: Mapping[str, str] | None = None,
+    *,
+    status: bool = False,
 ) -> dict[str, str]:
     """Inspect and bind one runner command to that checkout's metadata.
 
@@ -413,7 +421,47 @@ def runner_repository_env(
         GIT_COMMON_DIR=str(common_dir),
         GIT_WORK_TREE=str(work_tree),
     )
+    if status:
+        _refuse_populated_submodules(work_tree, env)
     return env
+
+
+def _refuse_populated_submodules(path: pathlib.Path, env: dict[str, str]) -> None:
+    """Status enters gitlinks even with recursion off; never hide their dirt.
+
+    Read only the inspected parent's index, without filters or recursion.
+    Refuse nonempty gitlink directories instead of trusting child metadata or
+    ignoring their changes. Use the index, not the mutable .gitmodules file.
+    """
+    try:
+        # An absent index contains no gitlinks (also covers unborn checkouts).
+        if not (pathlib.Path(env["GIT_DIR"]) / "index").exists():
+            return
+        result = subprocess.run(
+            ["git", "ls-files", "--stage", "-z"],
+            cwd=path,
+            env=env,
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        if result.stdout and not result.stdout.endswith(b"\0"):
+            raise ValueError("unterminated index listing")
+        for record in result.stdout.split(b"\0")[:-1]:
+            metadata, separator, name = record.partition(b"\t")
+            if not separator:
+                raise ValueError("invalid index listing")
+            if not metadata.startswith(b"160000 "):
+                continue
+            child = path / os.fsdecode(name)
+            if child.is_symlink():
+                raise UnsafeRepositoryConfig("populated submodule")
+            if child.is_dir():
+                with os.scandir(child) as entries:
+                    if next(entries, None) is not None:
+                        raise UnsafeRepositoryConfig("populated submodule")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise UnsafeRepositoryConfig(INSPECTION_FAILED) from None
 
 
 def identity(job: Mapping[str, Any]) -> tuple[str, str] | None:

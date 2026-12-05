@@ -60,7 +60,9 @@ def _run(argv, *, cwd, env, timeout):
     return subprocess.run(
         argv,
         cwd=cwd,
-        env=gitenv.runner_repository_env(pathlib.Path(cwd), env),
+        env=gitenv.runner_repository_env(
+            pathlib.Path(cwd), env, status=argv[1:2] == ["status"]
+        ),
         timeout=timeout,
         capture_output=True,
         text=True,

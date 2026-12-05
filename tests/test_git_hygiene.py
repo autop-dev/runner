@@ -701,13 +701,16 @@ def test_command_keeps_inspected_metadata_when_pointer_changes(
     _git(repo, "remote", "add", "origin", str(repo))
     other_root = tmp_path / "other"
     other_root.mkdir()
-    other = _repo(other_root)
+    # Keep the advertised objects available after the pointer swap. Separate
+    # _repo commits only coincided when both were created in the same second.
+    other = other_root / "repo"
+    _git(other_root, "clone", str(repo), str(other))
     marker = tmp_path / "wrong-repository-ran"
     program = tmp_path / "ssh-command"
     program.write_text(f'#!/bin/sh\ntouch "{marker}"\nexit 1\n')
     program.chmod(0o755)
     _git(other, "config", "core.sshCommand", str(program))
-    _git(other, "remote", "add", "origin", "ssh://unused.test/repo")
+    _git(other, "remote", "set-url", "origin", "ssh://unused.test/repo")
     metadata = repo / ".git/worktrees/worktree"
     if pointer == "symlink":
         link = tmp_path / "metadata-link"
@@ -801,7 +804,11 @@ def test_runner_entry_points_bind_the_inspected_checkout(tmp_path, monkeypatch, 
         assert ci_verdict.tracked(repo, "tracked")
     else:
         assert skills._git("-C", str(repo), "status", "--porcelain") == ""
-    assert len(commands) == 1
+    if entry in {"gitops", "prepare", "read", "skills"}:
+        assert commands[0] == ["git", "ls-files", "--stage", "-z"]
+        assert len(commands) == 2
+    else:
+        assert len(commands) == 1
 
 
 @pytest.mark.parametrize("section", ["include", 'includeIf "gitdir:**"'])

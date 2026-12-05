@@ -65,7 +65,9 @@ def sh(
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess:
     command_env = (
-        gitenv.runner_repository_env(pathlib.Path(cwd), env)
+        gitenv.runner_repository_env(
+            pathlib.Path(cwd), env, status=args[1:2] == ["status"]
+        )
         if args[:1] == ["git"] and cwd is not None
         else gitenv.runner_git_env(env)
     )

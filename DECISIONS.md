@@ -1887,3 +1887,35 @@ Offline regressions retain all three R061 findings and cover signing despite
 bypassed inspection, changed gitdir/commondir/symlink pointers, work-tree
 config redirection, linked-worktree lifecycle, each runner entry point and
 the unchanged agent environment. No network or provider CLI is involved.
+
+### 2026-12-05 — R063: refuse helper overrides, LFS programs and populated status submodules
+
+For spec 095 US4 / FR-012 and PR #2 review 6199942897, reject every
+`remote.*.vcs` override: it selects a helper executable, including relative
+paths, and is not needed for the runner's ordinary Git remotes. Reject
+`lfs.extension.*.clean`, `lfs.extension.*.smudge`,
+`lfs.customtransfer.*.path` and `lfs.standalonetransferagent` in local and
+worktree config. Standard `filter.lfs.*` entries remain allowed (S16);
+their exception does not extend to checkout-selected extension or transfer
+programs. See [Git helper selection](https://git-scm.com/docs/git-config#Documentation/git-config.txt-remotenamevcs)
+and [Git LFS configuration](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-config.adoc).
+
+Before runner status calls, enumerate gitlinks with `git ls-files --stage -z`
+using the already inspected, bound parent environment. This index-only read
+does not enter children or run content filters. Refuse any gitlink whose
+directory is populated (or a symlink) with the fixed unsafe-configuration
+reason `populated submodule`; a failed index inspection also refuses. Cover
+job Git, prepare/read-repository wrappers and skill-install status. Do not rely on `.gitmodules`, which
+can be removed while the index still contains gitlinks. Unpopulated gitlinks
+and ordinary parent dirty detection continue to work.
+
+This deliberately refuses even clean populated submodules until recursive
+inspection can bind every child Git would enter. Rejected: changing status
+to ignore submodules, which would hide dirty work before reuse or cleanup;
+R061's recursion defaults do not override explicit status inspection. See
+[Git status semantics](https://git-scm.com/docs/git-status#Documentation/git-status.txt---ignore-submoduleswhen).
+Offline regressions demonstrate helper and child-filter markers before the
+fix boundary and their absence through runner entry points, test LFS refusal
+before Git starts without depending on an installed LFS binary, and retain
+dirty-worktree and standard-LFS coverage. No agent environment, protocol or
+deployment change; no core flow is ported by this revision.

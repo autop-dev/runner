@@ -83,7 +83,9 @@ def _subprocess_run(argv, *, cwd, env, timeout) -> subprocess.CompletedProcess:
         env=(
             gitenv.runner_git_env(env)
             if argv[1:2] == ["clone"]
-            else gitenv.runner_repository_env(Path(cwd), env)
+            else gitenv.runner_repository_env(
+                Path(cwd), env, status=argv[1:2] == ["status"]
+            )
         ),
         timeout=timeout,
         capture_output=True,

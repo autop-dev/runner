@@ -23,7 +23,9 @@ TARGETS = {
 
 def _git(*args: str) -> str:
     env = (
-        gitenv.runner_repository_env(pathlib.Path(args[1]))
+        gitenv.runner_repository_env(
+            pathlib.Path(args[1]), status=args[2:3] == ("status",)
+        )
         if args[:1] == ("-C",)
         else gitenv.runner_git_env()
     )
