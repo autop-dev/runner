@@ -6,24 +6,13 @@ audit's tool policy is enforced here. Bash runs one plain
 `git [-C <dir>] -c core.fsmonitor=false -c log.showSignature=false
 -c format.pretty=medium -c log.diffMerges=separate log|show --no-textconv …`
 or `git [-C <dir>] -c core.fsmonitor=false ls-files …` command: no shell
-operator, expansion or glob, no option that writes a file or runs an external
-diff, textconv, fsmonitor, alternate-refs or merge program, nor any
-abbreviation of one (Git's option parser takes an unambiguous prefix such as
-`--out=` or `--textcon`; Git runs configured textconv filters for `log -p`
-and `show` by default, and the fsmonitor hook whenever it reads the index:
-`ls-files`, `--indexed-objects` or a `:<path>` revision; `--alternate-refs`
-runs `core.alternateRefsCommand`; `--remerge-diff`, a `--diff-merges` choice
-or a `log.diffMerges=remerge` default re-merges, running configured merge
-drivers;
-`--submodule=diff` enters retained child checkouts whose external diff and
-textconv programs are not protected by the parent's flags;
-`ls-files --modified` (`-m`, alone or bundled) compares worktree content with
-the index, running a configured clean filter for a stat-dirty or racily
-clean entry),
-no signature verification (`--show-signature`, a `log.showSignature` default
-or a `%G` placeholder, inline, in a `pretty.<name>` alias or in a
-`format.pretty` default, runs the GPG program), and
-one `-C` only (Git resolves successive `-C` arguments cumulatively). Read,
+operator, expansion or glob. Each subcommand has an explicit option grammar:
+exact flags, exact value forms, and validated values only. Unknown options,
+abbreviations and short-option bundles fail closed, including future Git
+options. No admitted option enters submodules, selects another repository,
+writes output to a file or enables a configured program. The pinned defaults
+also prevent implicit fsmonitor, textconv, signature and remerge execution.
+One leading `-C` is allowed (successive ones resolve cumulatively). Read,
 Grep, Glob and `git -C` stay inside the scratch directory the agent runs in
 (symlinks resolved). Anything else, an unreadable payload included, is denied (fail
 closed): a prompt injected through repository text must not write to the
@@ -35,28 +24,143 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 
 _OPERATORS = frozenset(";&|<>()`$\n\\{}*?[]")
-_REFUSED = (
-    "output",
-    "ext-diff",
-    "textconv",
-    "show-signature",
-    "remerge-diff",
-    "diff-merges",
-    "indexed-objects",
-    "alternate-refs",
-    "submodule",
+# Exact, valueless spellings. Never derive permission from a prefix or let
+# Git decide whether an unrecognised spelling is an abbreviation/bundle.
+_HISTORY_FLAGS = frozenset(
+    {
+        "-p",
+        "--patch",
+        "-s",
+        "--no-patch",
+        "-u",
+        "-m",
+        "--raw",
+        "--stat",
+        "--numstat",
+        "--shortstat",
+        "--summary",
+        "--name-only",
+        "--name-status",
+        "--oneline",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-show-signature",
+        "--no-color",
+        "--no-renames",
+        "--full-index",
+        "--abbrev-commit",
+        "--no-abbrev-commit",
+        "--relative",
+        "-z",
+    }
 )
-# `ls-files` options that compare worktree content, running clean filters.
-_LS_FILES_REFUSED = ("modified",)
-_LS_FILES_SHORT_REFUSED = frozenset("m")
-# Named formats Git defines itself; any other name is a `pretty.<name>` alias.
+_FLAGS = {
+    "ls-files": frozenset(
+        {
+            "-c",
+            "--cached",
+            "-s",
+            "--stage",
+            "-d",
+            "--deleted",
+            "-o",
+            "--others",
+            "-i",
+            "--ignored",
+            "-u",
+            "--unmerged",
+            "-k",
+            "--killed",
+            "-t",
+            "-v",
+            "-z",
+            "--eol",
+            "--full-name",
+            "--error-unmatch",
+            "--deduplicate",
+            "--exclude-standard",
+        }
+    ),
+    "log": _HISTORY_FLAGS
+    | {
+        "--all",
+        "--first-parent",
+        "--no-merges",
+        "--merges",
+        "--reverse",
+        "--topo-order",
+        "--date-order",
+        "--author-date-order",
+        "--follow",
+        "--ancestry-path",
+        "--boundary",
+        "--left-right",
+        "--cherry-pick",
+        "--cherry-mark",
+        "--regexp-ignore-case",
+        "-i",
+        "--fixed-strings",
+        "--extended-regexp",
+        "--all-match",
+        "--invert-grep",
+        "--pickaxe-all",
+        "--pickaxe-regex",
+    },
+    "show": _HISTORY_FLAGS | {"--pickaxe-all", "--pickaxe-regex"},
+}
+# Values are explicit forms, not arbitrary argv fragments. Long options here
+# require '='; short options require a separate value. Numeric shorthand is
+# handled separately below. No optional value can swallow a pinned flag.
+_HISTORY_VALUES = {
+    "--max-count": "number",
+    "--skip": "number",
+    "--unified": "number",
+    "--abbrev": "number",
+    "--format": "format",
+    "--pretty": "format",
+    "--diff-filter": "diff-filter",
+    "--date": "date",
+}
+_VALUES = {
+    "ls-files": {"--abbrev": "number"},
+    "log": {
+        **_HISTORY_VALUES,
+        "--author": "text",
+        "--committer": "text",
+        "--grep": "text",
+        "--since": "text",
+        "--until": "text",
+        "--after": "text",
+        "--before": "text",
+    },
+    "show": _HISTORY_VALUES,
+}
+_SHORT_VALUES = {
+    "ls-files": {},
+    "log": {"-n": "number", "-U": "number", "-S": "text", "-G": "text"},
+    "show": {"-n": "number", "-U": "number", "-S": "text", "-G": "text"},
+}
 _FORMATS = frozenset(
-    {"oneline", "short", "medium", "full", "fuller", "reference", "email", "raw"}
-).union({"mboxrd"})
+    {
+        "oneline",
+        "short",
+        "medium",
+        "full",
+        "fuller",
+        "reference",
+        "email",
+        "raw",
+        "mboxrd",
+    }
+)
+# Explicit inert pretty placeholders; in particular none of the %G signature
+# placeholders. Do not accept arbitrary pretty.<name> aliases.
+_FORMAT_TOKEN = re.compile(r"%(?:%|x[0-9a-fA-F]{2}|[hHstTpPdDbBn]|[ac][nNeEdDrtiIs])")
 NO_FSMONITOR = ["-c", "core.fsmonitor=false"]
 # Configured defaults `log` and `show` would otherwise honour; a `:<path>`
 # revision reads the index, which runs the fsmonitor hook.
@@ -75,13 +179,12 @@ REASON = (
     "-c format.pretty=medium -c log.diffMerges=separate log|show "
     "--no-textconv …` or "
     "`git -C <checkout> -c core.fsmonitor=false ls-files …` command (`-C` "
-    "once at most), without a pipeline, redirection, substitution, glob, "
-    "--output, --ext-diff, --textconv, --show-signature, --remerge-diff or "
-    "--diff-merges, --indexed-objects, --alternate-refs or --submodule, nor "
-    "ls-files --modified or -m (nor an abbreviation or bundle of one), "
-    "a %G placeholder or a named format alias, and "
-    "every tool stays inside your "
-    "working directory. Use Read, Grep and Glob for files."
+    "once at most), with explicitly allowed options and value forms only; "
+    "unknown options, abbreviations and combined flags are refused. "
+    "Use -n <count>, -S <text>, -G <pattern>, --format=<format>, "
+    "--pretty=<format>, --stat, -p, or ls-files -s -z for normal reads. "
+    "Every tool stays inside your working directory. Use Read, Grep and Glob "
+    "for files."
 )
 
 
@@ -93,36 +196,70 @@ def inside(path: object, cwd: str) -> bool:
     return real == root or real.startswith(root + os.sep)
 
 
-def _abbreviates(arg: str, options: tuple[str, ...]) -> bool:
-    """A long option that is, extends or abbreviates one of `options`."""
-    if not arg.startswith("--"):
+def _value_allowed(kind: str, value: str) -> bool:
+    if not value or value.startswith("-") or "\x00" in value:
         return False
-    name = arg[2:].partition("=")[0]
-    return bool(name) and any(
-        option.startswith(name) or name.startswith(option) for option in options
-    )
+    if kind == "number":
+        return re.fullmatch(r"[0-9]+", value) is not None
+    if kind == "format":
+        if value in _FORMATS:
+            return True
+        for prefix in ("format:", "tformat:"):
+            if value.startswith(prefix):
+                value = value[len(prefix) :]
+                break
+        # At least one placeholder is required for an unprefixed format;
+        # otherwise Git may resolve it as a configured pretty alias.
+        return "%" in value and "%" not in _FORMAT_TOKEN.sub("", value)
+    if kind == "diff-filter":
+        return re.fullmatch(r"[ACDMRTUXBacdmrtuxb]+", value) is not None
+    if kind == "date":
+        return value in {
+            "default",
+            "relative",
+            "local",
+            "iso",
+            "iso-strict",
+            "rfc",
+            "short",
+            "raw",
+            "human",
+            "unix",
+        }
+    return kind == "text"
 
 
-def _ls_files_refused(arg: str) -> bool:
-    """An `ls-files` option that compares worktree content: `--modified`,
-    an abbreviation, or `-m` alone or in a short-option bundle."""
-    if arg.startswith("--"):
-        return _abbreviates(arg, _LS_FILES_REFUSED)
-    return arg.startswith("-") and bool(_LS_FILES_SHORT_REFUSED & set(arg[1:]))
-
-
-def _refused(arg: str) -> bool:
-    """A long option that is, extends or abbreviates a refused option, or a
-    format that verifies a signature (`%G…`) or names a configured alias."""
-    if "%G" in arg:
-        return True
-    if not arg.startswith("--"):
+def _options_allowed(subcommand: str, args: list[str]) -> bool:
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        index += 1
+        if "\x00" in arg:
+            return False
+        if arg == "--":
+            # Everything after Git's separator is a literal pathspec, never
+            # an option, even a filename beginning with '-'.
+            return all("\x00" not in path for path in args[index:])
+        if not arg.startswith("-"):
+            continue  # revision, rev:path, range or pathspec
+        if arg in _FLAGS[subcommand]:
+            continue
+        kind = _SHORT_VALUES[subcommand].get(arg)
+        if kind:
+            if index == len(args) or not _value_allowed(kind, args[index]):
+                return False
+            index += 1
+            continue
+        name, equal, value = arg.partition("=")
+        kind = _VALUES[subcommand].get(name)
+        if equal and kind and _value_allowed(kind, value):
+            continue
+        # Historical Git count spelling (-1, -20) and -n<count> are single
+        # numeric values, never bundles. Likewise -U<context>.
+        if subcommand in {"log", "show"} and re.fullmatch(r"-(?:[nU])?[0-9]+", arg):
+            continue
         return False
-    name, _, value = arg[2:].partition("=")
-    named = value and "%" not in value and not value.startswith(("format:", "tformat:"))
-    if name in ("pretty", "format") and named and value not in _FORMATS:
-        return True
-    return _abbreviates(arg, _REFUSED)
+    return True
 
 
 def _git_denial(command: object, cwd: str) -> str | None:
@@ -144,16 +281,16 @@ def _git_denial(command: object, cwd: str) -> str | None:
     pinned = len(LOG_DEFAULTS)
     if rest[:3] == [*NO_FSMONITOR, "ls-files"]:
         args = rest[3:]
-        if any(_ls_files_refused(arg) for arg in args):
-            return REASON
+        subcommand = "ls-files"
     elif rest[:pinned] == LOG_DEFAULTS and rest[pinned : pinned + 2] in (
         ["log", "--no-textconv"],
         ["show", "--no-textconv"],
     ):
+        subcommand = rest[pinned]
         args = rest[pinned + 2 :]
     else:
         return REASON
-    if any(_refused(arg) for arg in args):
+    if not _options_allowed(subcommand, args):
         return REASON
     return None
 

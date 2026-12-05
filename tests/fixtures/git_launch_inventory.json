@@ -344,8 +344,8 @@
     "reason": "Runner Git: inspect/bind -C checkout; harden initial HTTPS clone with no existing checkout."
   },
   "tools/audit_bash_guard.py": {
-    "sha256": "b20f56a78d168af78ba891ba43c02db6661bf8da2b1c7ab3756b336c8f7e9b9b",
-    "reason": "Pure command admission/parser; refuses submodule overrides and abbreviations before audit Git; no subprocess launch."
+    "sha256": "9a83d501d66c0a894237cae6bda4bb5e56c2aaab306d9daf433270ce69af0bcc",
+    "reason": "Pure command admission/parser; exact per-subcommand option and value allowlists refuse unknown flags, abbreviations, bundles and child traversal before audit Git; no subprocess launch."
   },
   "tools/dependency_guard.py": {
     "sha256": "ae3582c69933bb01a108f2922c4180c1c51e0a4fff9d1e4efecd96f1dc7b21e6",

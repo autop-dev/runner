@@ -2128,3 +2128,58 @@ demonstrate execution with the override; guarded calls refuse before launch,
 and admitted patches preserve the deleted gitlink's object ID without running
 the marker. Update the reviewed guard fingerprint and launch inventory.
 No core flow is ported and no protocol or provider credential handling changes.
+
+### 2026-12-05 — R070: explicit audit Git option grammars
+
+For instruction 7441022921 on PR #2, spec 095 US4 / FR-012, replace the
+shared Claude/Codex audit guard's option denylist with an explicit allowlist
+per admitted subcommand (`log`, `show`, `ls-files`). The last two reviews
+showed that individual refusals leave other ways to enter uninspected child
+repositories. Unknown options now fail closed with the existing fixed
+`REASON` response, without echoing their values. Git never gets to resolve an
+abbreviation, short-option bundle or newly introduced option. No permitted
+option recurses into submodules, selects another repository, writes a file,
+or enables a configured program. Keep the existing pinned defaults and
+scratch-confined, single leading `-C` grammar. The runner's inspection and
+metadata binding remain unchanged.
+
+The explicit tables in `tools/audit_bash_guard.py` are the supported grammar:
+
+- History flags cover patches, raw/stat/name output, ordinary merge diffs,
+  inert formatting switches and explicit protection-preserving switches.
+  `log` additionally allows reference/history traversal and search flags;
+  `show` does not inherit those log-only flags.
+- Long value options require `--name=value`: numeric max-count, skip, context
+  and abbreviation; diff-filter letters; enumerated date modes; named builtin
+  pretty formats or an explicit inert-placeholder grammar. Unknown format
+  placeholders and configured pretty aliases refuse. Log alone admits
+  author/committer/grep and since/until/after/before text values.
+- Short value options require `-n <count>`, `-U <context>`, `-S <text>` or
+  `-G <pattern>`. Numeric `-<count>`, `-n<count>` and `-U<context>` are explicit
+  single-value forms, not bundles. Values cannot consume a following flag.
+- `ls-files` admits cached/stage/deleted/other/ignored/unmerged/killed
+  listings, status tags, NUL/eol/full-name output, error-unmatch,
+  deduplication, standard exclusions and numeric `--abbrev=<n>` only.
+- Revisions, ranges and revision:path operands remain available. After an
+  explicit `--`, arguments are pathspecs, including filenames starting with
+  `-`; they cannot become options. Existing shell-operator and glob refusal
+  remains in force.
+
+Reject other harmless spellings too, including combined flags, alternate
+value forms and unused optional-value variants. Add future options only after
+reviewing their behavior; do not broaden the parser to mirror Git. This
+intentional compatibility restriction replaces the open-ended option policy
+in R020/R069 while preserving the audit's normal reads.
+
+Offline marker regressions exercise the reported recursive listing path:
+an uninspected child's sparse index references a missing tree, and its local
+or worktree SSH command is an executable marker that exits without networking.
+The unguarded positive probe runs the marker under the parent's hardened
+environment; all recursive option prefixes and value forms refuse through
+`AuditTools` before launch. Admitted parent listings retain gitlink evidence
+without touching the marker. Unknown-option and malformed-value regressions
+also assert the fixed refusal and no launch; positive real-Git tests retain
+listing, patch, revision, pickaxe and format behavior. Earlier child-diff and
+configured-program marker regressions remain intact. Refresh the reviewed
+guard fingerprint and launch inventory. No core flow is ported; no protocol,
+provider credential or deployment behavior changes.
