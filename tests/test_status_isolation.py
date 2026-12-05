@@ -35,7 +35,8 @@ def test_status_reports_shared_account_and_names_container_mode(
     config_file, capsys, monkeypatch, execution
 ):
     monkeypatch.setenv("AUTOP_EXECUTION", execution)
-    isolation.start(execution, {}, state_dir=config_file.parent)
+    env = {"AUTOP_ALLOW_SHARED_ACCOUNT": "1"} if execution == "container" else {}
+    isolation.start(execution, env, state_dir=config_file.parent)
 
     assert cli.main(["runner", "status", "--config", str(config_file)]) == 0
 

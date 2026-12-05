@@ -105,7 +105,7 @@ def _checkout_failure_outcome(monkeypatch, tmp_path, config, failure):
 
 
 @pytest.fixture
-def repository(tmp_path):
+def repository(tmp_path, fixture_file_transport):
     origin = tmp_path / "origin.git"
     seed = tmp_path / "seed"
     clone = tmp_path / "app"

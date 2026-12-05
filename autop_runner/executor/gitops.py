@@ -31,6 +31,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+from autop_runner import gitenv
 from autop_runner.credentials import broker as credential_broker
 
 log = logging.getLogger("autop.runner.git")
@@ -63,8 +64,27 @@ def sh(
     env: dict | None = None,
     timeout: float | None = None,
 ) -> subprocess.CompletedProcess:
+    command_env = gitenv.runner_git_env(env)
+    if args and pathlib.Path(args[0]).name == "git":
+        target = pathlib.Path(cwd or pathlib.Path.cwd())
+        index = 1
+        # This internal wrapper accepts only -C before the subcommand. Other
+        # global options could override the inspected paths or hardening.
+        while args[index : index + 1] == ["-C"] and index + 1 < len(args):
+            target = (target / args[index + 1]).resolve()
+            index += 2
+        if index >= len(args) or args[index].startswith("-"):
+            raise gitenv.UnsafeRepositoryConfig("runner Git arguments")
+        command_env = gitenv.runner_repository_env(
+            target, env, status=args[index] == "status"
+        )
     return subprocess.run(
-        args, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout
+        args,
+        cwd=cwd,
+        env=command_env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
     )
 
 
@@ -524,6 +544,8 @@ def remove_worktree(
                 result = sh(args, cwd=str(repo_dir), env=env)
                 if result.returncode:
                     raise RuntimeError((result.stderr or "").strip()[:200])
+            except gitenv.UnsafeRepositoryConfig:
+                raise
             except Exception as exc:  # noqa: BLE001 - cleanup never masks outcome
                 log.warning(
                     "worktree cleanup failed in %s: %s: %r", repo_dir, args, exc

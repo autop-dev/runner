@@ -19,6 +19,7 @@ import logging
 import re
 from collections.abc import Mapping
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.credentials.broker import TokenBroker
 from autop_runner.executor import (
@@ -118,6 +119,8 @@ def _preserve_local_work(
             preserve_label=branch,
             timeout_seconds=60,
         )
+    except gitenv.UnsafeRepositoryConfig:
+        raise
     except Exception as exc:  # noqa: BLE001 — report the run even if saving fails
         log.warning("repair preservation failed: %s", type(exc).__name__)
         return None, True

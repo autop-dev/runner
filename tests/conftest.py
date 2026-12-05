@@ -34,6 +34,27 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from autop_runner import gitenv
 from autop_runner.credentials.env import STRIPPED as _JOB_STRIPPED
 
+
+@pytest.fixture
+def fixture_file_transport(monkeypatch):
+    """Allow disposable offline remotes for tests of unrelated Git behavior.
+
+    Transport refusal regressions must not request this fixture. Production
+    has no local-transport opt-in.
+    """
+    original = gitenv.runner_git_env
+
+    def offline_env(*args, **kwargs):
+        env = original(*args, **kwargs)
+        # Git's explicit protocol whitelist takes precedence over config and
+        # survives the fixture's credential-shim subprocesses. Keep network
+        # transports disabled while allowing these disposable local remotes.
+        env["GIT_ALLOW_PROTOCOL"] = "file"
+        return env
+
+    monkeypatch.setattr(gitenv, "runner_git_env", offline_env)
+
+
 _PREFIXES = ("ATC_", "AUTOPILOT_", "AUTOP_", "CLAUDE_CODE_")
 _KEYS = {
     "CLAUDECODE",
@@ -119,9 +140,8 @@ _tempfile.tempdir = None
 def valid_config(tmp_path: pathlib.Path) -> dict:
     ws = tmp_path / "ws" / "example"
     ws.mkdir(parents=True)
-    # A marker, not a real repository: a mapping counts as ready only when
-    # its workspace holds `.git` (`RunnerConfig.ready_repos`).
-    (ws / ".git").mkdir()
+    # Discoverable metadata; repository commands are stubbed by callers.
+    git_metadata(ws / ".git")
     return {
         "schema_version": 1,
         "name": "macmini-1",
@@ -175,6 +195,21 @@ class FakePopen:
 RESULT_EVENT = (
     _json.dumps({"type": "result", "subtype": "success", "result": "ok"}) + "\n"
 )
+
+
+@pytest.fixture
+def synthetic_checkout(tmp_path):
+    """A supported checkout marker for runtime tests with fake agent processes."""
+    git_metadata(tmp_path / ".git")
+    return tmp_path
+
+
+def git_metadata(path):
+    """Minimal discoverable metadata for tests that stub repository commands."""
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "objects").mkdir(exist_ok=True)
+    (path / "refs").mkdir(exist_ok=True)
+    (path / "HEAD").write_text("ref: refs/heads/main\n")
 
 
 @pytest.fixture

@@ -38,7 +38,9 @@ jobs:
           sudo systemd-analyze verify deploy/autop-runner.service
       - name: Compose file validates
         run: |
-          mkdir -p ~/.config/autop && touch ~/.config/autop/agent.env
+          # Config validation reads both required env files without starting a runner.
+          mkdir -p ~/.config/autop ~/autop/runner-host
+          touch ~/.config/autop/agent.env ~/autop/runner-host/runner.env
           AUTOP_REPOS_DIR=/tmp/repos docker compose -f deploy/compose.yml config -q
       - name: Image builds, carries all three CLIs, and runs as any uid
         run: |

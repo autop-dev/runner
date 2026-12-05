@@ -313,18 +313,31 @@ def test_busy_product_worktree_abandons_and_removes_any_prior_tree(world):
     assert not world.control_worktree.exists()
 
 
-def test_partial_worktree_add_failure_removes_tree_and_branch(world):
-    hooks = world.tmp / "failing-hooks"
-    hooks.mkdir()
-    post_checkout = hooks / "post-checkout"
-    post_checkout.write_text("#!/bin/sh\nexit 1\n")
-    post_checkout.chmod(0o700)
-    git(world.app, "config", "core.hooksPath", str(hooks))
+def test_partial_worktree_add_failure_removes_tree_and_branch(world, monkeypatch):
+    real_sh = gitops.sh
+    partial = []
+
+    def fail_after_add(argv, *args, **kwargs):
+        result = real_sh(argv, *args, **kwargs)
+        if argv[:3] == ["git", "worktree", "add"] and kwargs.get("cwd") == str(
+            world.app
+        ):
+            # A process failure after Git registered the tree and branch,
+            # without configuring an executable hook that hygiene must refuse.
+            assert result.returncode == 0 and world.worktrees[0].exists()
+            partial.append(world.worktrees[0])
+            result.returncode = 1
+            result.stderr = "simulated failure after worktree registration"
+        return result
+
+    monkeypatch.setattr(gitops, "sh", fail_after_add)
 
     result = world.run()
 
     assert result.report["action"] == "fail"
     assert result.report["retryable"] is True
+    assert partial == [world.worktrees[0]]
+    assert result.runs == []
     assert not world.worktrees[0].exists()
     assert git(world.app, "branch", "--list", BRANCH) == ""
     assert not world.control_worktree.exists()

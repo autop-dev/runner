@@ -15,6 +15,8 @@ and `show` by default, and the fsmonitor hook whenever it reads the index:
 runs `core.alternateRefsCommand`; `--remerge-diff`, a `--diff-merges` choice
 or a `log.diffMerges=remerge` default re-merges, running configured merge
 drivers;
+`--submodule=diff` enters retained child checkouts whose external diff and
+textconv programs are not protected by the parent's flags;
 `ls-files --modified` (`-m`, alone or bundled) compares worktree content with
 the index, running a configured clean filter for a stat-dirty or racily
 clean entry),
@@ -46,6 +48,7 @@ _REFUSED = (
     "diff-merges",
     "indexed-objects",
     "alternate-refs",
+    "submodule",
 )
 # `ls-files` options that compare worktree content, running clean filters.
 _LS_FILES_REFUSED = ("modified",)
@@ -74,7 +77,7 @@ REASON = (
     "`git -C <checkout> -c core.fsmonitor=false ls-files …` command (`-C` "
     "once at most), without a pipeline, redirection, substitution, glob, "
     "--output, --ext-diff, --textconv, --show-signature, --remerge-diff or "
-    "--diff-merges, --indexed-objects or --alternate-refs, nor "
+    "--diff-merges, --indexed-objects, --alternate-refs or --submodule, nor "
     "ls-files --modified or -m (nor an abbreviation or bundle of one), "
     "a %G placeholder or a named format alias, and "
     "every tool stays inside your "

@@ -12,6 +12,7 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig, valid_full_name
 from autop_runner.credentials.broker import TokenBroker, for_env
 from autop_runner.credentials.env import job_env
@@ -57,7 +58,14 @@ def repositories(packet: dict[str, Any]) -> frozenset[str]:
 
 def _run(argv, *, cwd, env, timeout):
     return subprocess.run(
-        argv, cwd=cwd, env=env, timeout=timeout, capture_output=True, text=True
+        argv,
+        cwd=cwd,
+        env=gitenv.runner_repository_env(
+            pathlib.Path(cwd), env, status=argv[1:2] == ["status"]
+        ),
+        timeout=timeout,
+        capture_output=True,
+        text=True,
     )
 
 

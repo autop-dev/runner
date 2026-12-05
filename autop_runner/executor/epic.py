@@ -25,6 +25,7 @@ import logging
 import pathlib
 from collections.abc import Mapping
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import (
     credential_check,
@@ -106,6 +107,8 @@ def _preserve_local_work(
             preserve_label=branch,
             timeout_seconds=60,
         )
+    except gitenv.UnsafeRepositoryConfig:
+        raise
     except Exception as exc:  # noqa: BLE001 — report the run even if saving fails
         log.warning(
             "finalize preservation failed: %s",
@@ -433,6 +436,8 @@ def make_epic_finalize_executor(
                 return blocked
             try:
                 wt = finalize_worktree(repo_dir, branch, env=genv)
+            except gitenv.UnsafeRepositoryConfig:
+                raise
             except RuntimeError as err:
                 # Nothing ran: the plane escalates `epic-finalize-worktree`.
                 return Outcome(

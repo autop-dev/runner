@@ -838,6 +838,8 @@ class Worker:
             else:
                 try:
                     outcome = executor(session)
+                except gitenv.UnsafeRepositoryConfig as exc:
+                    outcome = Outcome("failed", {"reason": str(exc)})
                 except Exception as exc:
                     log.exception("job %s crashed", job["job_id"])
                     outcome = Outcome("failed", {"error": type(exc).__name__})

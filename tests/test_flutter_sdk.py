@@ -9,8 +9,10 @@ import subprocess
 
 import pytest
 
+from autop_runner import gitenv
 from autop_runner.config import MobileProfile
 from autop_runner.mobile import flutter_sdk
+from tests.conftest import git_metadata
 
 
 def _profile(tmp_path: pathlib.Path, flutter: str = "3.22.1") -> MobileProfile:
@@ -21,6 +23,7 @@ def _installed(root: pathlib.Path, version: str) -> pathlib.Path:
     sdk = root / "flutter" / version
     (sdk / "bin").mkdir(parents=True)
     (sdk / "bin/flutter").write_text("")
+    git_metadata(sdk / ".git")
     return sdk
 
 
@@ -34,6 +37,7 @@ class _Run:
             target = pathlib.Path(argv[-1])
             (target / "bin").mkdir(parents=True)
             (target / "bin/flutter").write_text("")
+            git_metadata(target / ".git")
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
 
@@ -77,6 +81,38 @@ def test_present_version_not_cloned(tmp_path):
     )
 
     assert env["PATH"].split(os.pathsep)[0] == str(sdk / "bin")
+    assert run.calls == []
+
+
+def test_sdk_children_receive_hardened_environment_without_credentials(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("AUTOP_RUNNER_TOKEN", "runner-secret")
+    monkeypatch.setenv("AUTOP_ENROLL_TOKEN", "enroll-secret")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/agent/config")
+    run = _Run()
+    assert flutter_sdk.ensure("3.24.3", tmp_path, run=run) is not None
+    assert len(run.calls) == 2
+    for _, kwargs in run.calls:
+        env = kwargs["env"]
+        assert "AUTOP_RUNNER_TOKEN" not in env
+        assert "AUTOP_ENROLL_TOKEN" not in env
+        assert env["GIT_CONFIG_GLOBAL"] != "/agent/config"
+        assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+        assert env["GIT_CONFIG_VALUE_0"] == "false"
+        assert env["GIT_CONFIG_VALUE_1"] == "/dev/null"
+
+
+def test_reused_sdk_refuses_unsafe_configuration(tmp_path):
+    sdk = _installed(tmp_path, "3.24.3")
+    (sdk / ".git/config").write_text(
+        '[remote "origin"]\nuploadpack = /secret/program\n'
+    )
+    run = _Run()
+    with pytest.raises(
+        gitenv.UnsafeRepositoryConfig, match=r"remote\.origin\.uploadpack"
+    ):
+        flutter_sdk.ensure("3.24.3", tmp_path, run=run)
     assert run.calls == []
 
 

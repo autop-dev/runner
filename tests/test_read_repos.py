@@ -16,6 +16,7 @@ from autop_runner.credentials.broker import TokenBroker
 from autop_runner.credentials.env import job_env
 from autop_runner.executor import read_repos
 from autop_runner.tools import review_bash_guard
+from tests.conftest import git_metadata
 
 REPO = "acme/api"
 
@@ -28,7 +29,7 @@ def git(cwd: pathlib.Path, *args: str, check: bool = True) -> str:
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, fixture_file_transport):
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     seed = tmp_path / "seed"
@@ -125,7 +126,7 @@ def test_names_checkout_preserves_credential_routing_and_review_scope(
         }
     )
     for repo in repos:
-        (tmp_path / repo / ".git").mkdir(parents=True)
+        git_metadata(tmp_path / repo / ".git")
     packet = {"read_repos": [{"repo": repo, "ref": "main"} for repo in sorted(repos)]}
     requested = []
 
@@ -669,7 +670,23 @@ def test_missing_clone_and_refused_fetch_name_repo_and_leave_no_tree(world):
 def test_failed_fetch_reports_read_token_request_and_issue_without_token(
     world, monkeypatch
 ):
-    _, _, _, config, packet = world
+    _, _, clone, config, packet = world
+
+    # The fetch below is mocked and PATH is intentionally empty. Stub only
+    # the config reader so inspection can pass before that fetch is attempted.
+    def list_config(argv, **kwargs):
+        assert argv == [
+            "git",
+            "config",
+            "--file",
+            str(clone / ".git/config"),
+            "--no-includes",
+            "--null",
+            "--list",
+        ]
+        return subprocess.CompletedProcess(argv, 0, b"core.bare\nfalse\0", b"")
+
+    monkeypatch.setattr(subprocess, "run", list_config)
 
     class Client:
         def __init__(self):

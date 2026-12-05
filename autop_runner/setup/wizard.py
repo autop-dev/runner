@@ -181,6 +181,12 @@ def run_setup(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Run the steps; turn any failure into an exit code and a way forward."""
+    # Self-update hands back a copy of the on-disk runner credential. Setup
+    # uses that file as its enrollment record, so discard the environment copy
+    # before installer detection or preflight can start children. The CLI has
+    # already captured any enrollment token in Answers.
+    os.environ.pop(credstore.ENV_TOKEN, None)
+    os.environ.pop(credstore.ENV_ENROLL_TOKEN, None)
     ask = Prompter.open(assume_yes=answers.assume_yes)
     spot = layout(answers.mode, root=answers.root, home=answers.home)
     try:
@@ -545,7 +551,13 @@ def _self_update(
         ask.say(f"Upgrade the command by hand: {shlex.join(argv)}")
         return EXIT_PREREQ
     try:
-        selfupdate.reexec([*sys.argv[1:], "--no-self-update"])
+        spot = layout(answers.mode, root=answers.root, home=answers.home)
+        credential = None
+        with contextlib.suppress(
+            credstore.CredentialError, OSError, ValueError, KeyError, TypeError
+        ):
+            credential = credstore.load(isolation_migrate.credential_path(spot), env={})
+        selfupdate.reexec([*sys.argv[1:], "--no-self-update"], credential=credential)
     except OSError as exc:
         ask.say(f"setup: could not run the upgraded autop command: {exc}")
         ask.say(f"Run `{_command(answers)} --upgrade --no-self-update` to continue.")

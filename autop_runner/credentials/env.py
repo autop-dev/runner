@@ -67,7 +67,7 @@ def _exec_path(real_git: str) -> str | None:
     """The real `git`'s compiled-in exec path, or None when it reports none."""
     done = subprocess.run(
         [real_git, "--exec-path"],
-        env={"PATH": os.path.dirname(real_git)},
+        env=gitenv.runner_git_env({"PATH": os.path.dirname(real_git)}),
         capture_output=True,
         text=True,
         check=False,

@@ -21,6 +21,9 @@ from autop_runner.executor.routing import provider_exhaustion_reason
 from autop_runner.executor.runtime import run_agent
 from autop_runner.setup import agentauth
 
+pytestmark = pytest.mark.usefixtures("synthetic_checkout")
+
+
 CLAUDE_400 = json.dumps(
     {
         "type": "result",

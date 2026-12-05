@@ -115,7 +115,11 @@ def write_runner_env(spot: Spot) -> None:
     """Write the Docker-only credential environment beside the host credential."""
     if spot.runner_env is None:
         return
-    credential = _credential(spot.credential)
+    write_credential_env(spot.runner_env, _credential(spot.credential))
+
+
+def write_credential_env(path: pathlib.Path, credential: credstore.Credential) -> None:
+    """Share setup's host-only Docker handoff with manual enrollment."""
     if any(
         "\n" in value or "\r" in value for value in (credential.url, credential.token)
     ):
@@ -123,7 +127,7 @@ def write_runner_env(spot: Spot) -> None:
             "the runner credential cannot be represented in an env file"
         )
     write_private(
-        spot.runner_env,
+        path,
         f"{credstore.ENV_URL}={credential.url}\n"
         f"{credstore.ENV_TOKEN}={credential.token}\n",
     )

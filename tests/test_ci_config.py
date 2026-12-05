@@ -3,6 +3,7 @@ none on a draft head, and the image build only when its inputs change."""
 
 import pathlib
 import re
+import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -41,3 +42,17 @@ def test_the_image_build_runs_only_when_its_inputs_change():
     for path in ("deploy/**", "pyproject.toml", "autop_runner/setup/**"):
         assert f'- "{path}"' in DEPLOY, path
     assert "docker build -f deploy/Dockerfile" in DEPLOY
+
+
+def test_compose_validation_prepares_required_env_files(tmp_path, monkeypatch):
+    """Exercise CI's preparation against Compose's default env-file paths."""
+    step = DEPLOY.split("- name: Compose file validates\n", 1)[1]
+    preparation = step.split("run: |\n", 1)[1].split("AUTOP_REPOS_DIR=", 1)[0]
+    monkeypatch.setenv("HOME", str(tmp_path))
+    subprocess.run(["bash", "-e", "-c", preparation], check=True)
+
+    compose = (ROOT / "deploy" / "compose.yml").read_text()
+    paths = re.findall(r"path: \$\{AUTOP_\w+_ENV_FILE:-\$\{HOME\}(/[^}]+)\}", compose)
+    assert len(paths) == 2
+    for path in paths:
+        assert (tmp_path / path.lstrip("/")).read_bytes() == b""

@@ -30,6 +30,7 @@ import subprocess
 from collections.abc import Mapping
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.credentials import broker as brokers
 from autop_runner.executor.diagnostics import bounded_diagnostic
 from autop_runner.executor.gitops import sh
@@ -137,6 +138,8 @@ def preflight(session: Any, repo_dir: pathlib.Path, env: Mapping[str, str]):
 
     try:
         check = preflight_repo_credential(repo_dir, env)
+    except gitenv.UnsafeRepositoryConfig:
+        raise
     except Exception as exc:  # noqa: BLE001 — the preflight must never strand a job
         log.warning("credential preflight unavailable: %s", type(exc).__name__)
         return None

@@ -138,7 +138,7 @@ def script(path: pathlib.Path, body: str) -> pathlib.Path:
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def world(tmp_path, monkeypatch, fixture_file_transport):
     monkeypatch.setattr(publication, "PR_INDEXING_ATTEMPTS", 1)
     origin = tmp_path / "origin.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))

@@ -19,9 +19,11 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import NoReturn
 
+from autop_runner.credstore import ENV_TOKEN, ENV_URL, Credential
 from autop_runner.setup.layout import ROOT
 
 PACKAGE = "autop-runner"
+HELPER_HANDOFF = "AUTOP_HELPER_REEXEC"
 # `install.sh`'s fallback when neither uv nor pipx is on the machine.
 VENV = ROOT / "venv"
 # What an operator runs by hand when no installer owns the package.
@@ -141,11 +143,26 @@ def reexec(
     *,
     autop: str | None = None,
     execv: Callable[[str, list[str]], object] = os.execv,
+    execve: Callable[[str, list[str], dict[str, str]], object] = os.execve,
+    credential: Credential | None = None,
 ) -> NoReturn:
     """Replace this process with the `autop` on `PATH` (the one just installed)."""
     path = autop or shutil.which("autop") or sys.argv[0]
     # Buffered output would die with this process image.
     sys.stdout.flush()
     sys.stderr.flush()
-    execv(path, [path, *argv])
+    child_argv = [path, *argv]
+    if credential is None:
+        execv(path, child_argv)
+    elif execv is not os.execv:
+        # Injectable two-argument executors are test doubles; production uses
+        # execve below so the scrubbed credential crosses exactly this boundary.
+        execv(path, child_argv)
+    else:
+        child_env = dict(os.environ)
+        child_env[ENV_URL] = credential.url
+        child_env[ENV_TOKEN] = credential.token
+        if list(argv[:2]) == ["runner", "helper"]:
+            child_env[HELPER_HANDOFF] = "1"
+        execve(path, child_argv, child_env)
     raise SystemExit(f"could not re-execute {path}")

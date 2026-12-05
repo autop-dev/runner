@@ -10,6 +10,8 @@ import pathlib
 import shutil
 import subprocess
 
+from autop_runner import gitenv
+
 REPOSITORY = "https://github.com/autop-dev/skills"
 SOURCE = pathlib.Path("~/.autop/skills")
 MARKER = ".autop-bundled"
@@ -20,7 +22,20 @@ TARGETS = {
 
 
 def _git(*args: str) -> str:
-    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    env = (
+        gitenv.runner_repository_env(
+            pathlib.Path(args[1]), status=args[2:3] == ("status",)
+        )
+        if args[:1] == ("-C",)
+        else gitenv.runner_git_env()
+    )
+    result = subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
     if result.returncode:
         # Git diagnostics can contain credential-bearing URLs from local config.
         raise ValueError(
@@ -111,7 +126,7 @@ def install(dests: list[pathlib.Path], out=print, *, ref: str | None = None) -> 
                 (target / MARKER).write_text("installed by `autop skills install`\n")
                 out(f"installed {skill.name} → {target}")
         return rc
-    except ValueError as exc:
+    except (ValueError, gitenv.UnsafeRepositoryConfig) as exc:
         out(f"skills install failed: {exc}")
         return 1
     except OSError:

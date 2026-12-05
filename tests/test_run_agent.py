@@ -13,6 +13,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -29,6 +30,9 @@ from autop_runner.executor.telemetry import ListSink
 from autop_runner.executor.transport import PytestGateWatchdog
 from autop_runner.tools import tool_output
 from autop_runner.tools.verification_guard import launch_path
+
+pytestmark = pytest.mark.usefixtures("synthetic_checkout")
+
 
 _MAX_TURNS_EVENT = (
     '{"type":"system","subtype":"vcs_state_changed","kind":"push",'
@@ -136,6 +140,37 @@ def run(settings, tmp_path, **kw):
     return run_agent(tmp_path, prompt, settings=settings, **kw)
 
 
+def test_agent_removing_checkout_marker_is_refused(
+    claude_popen, settings, tmp_path, monkeypatch
+):
+    claude_popen(stdout=_SUCCESS_EVENT)
+    popen = runtime.subprocess.Popen
+
+    def remove_marker(*args, **kwargs):
+        shutil.rmtree(tmp_path / ".git")
+        return popen(*args, **kwargs)
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", remove_marker)
+    outcome = run(settings, tmp_path)
+    assert not outcome.ok
+    assert outcome.subtype == "unsafe_repository_configuration"
+    assert outcome.result == "unsafe repository configuration: inspection failed"
+
+
+def test_non_repository_analyst_scratch_keeps_its_outcome(
+    claude_popen, settings, tmp_path
+):
+    shutil.rmtree(tmp_path / ".git")
+    claude_popen(stdout=_SUCCESS_EVENT)
+    assert run(settings, tmp_path, extra_args=["--tools", ""]).ok
+    # Scratch is not a safe repository: runner Git must still refuse it.
+    from autop_runner import gitenv
+    from autop_runner.executor import gitops
+
+    with pytest.raises(gitenv.UnsafeRepositoryConfig, match="inspection failed"):
+        gitops.sh(["git", "fetch", "origin"], cwd=str(tmp_path))
+
+
 class _ImmediateTimer:
     """Runs its callback synchronously from start(): deterministic timeouts."""
 
@@ -156,6 +191,26 @@ def test_outcome_unpacks_as_two_tuple(claude_popen, settings, tmp_path):
     claude_popen(stdout=_SUCCESS_EVENT)
     ok, result = run(settings, tmp_path)
     assert ok is True and result == "done"
+
+
+def test_unsafe_repository_config_has_fixed_failure_outcome(
+    monkeypatch, settings, tmp_path
+):
+    from autop_runner.executor import external
+
+    (tmp_path / ".git").mkdir(exist_ok=True)
+    (tmp_path / ".git" / "config").write_text('[protocol "ext"]\n\tallow = always\n')
+    monkeypatch.setattr(
+        external,
+        "run_external_agent",
+        lambda *args, **kwargs: RunOutcome(True, "done"),
+    )
+
+    outcome = run(settings, tmp_path, provider="codex")
+
+    assert not outcome.ok
+    assert outcome.subtype == "unsafe_repository_configuration"
+    assert outcome.result == "unsafe repository configuration: protocol.ext.allow"
 
 
 def test_max_turns_is_exhausted_not_plain_failure(claude_popen, settings, tmp_path):
@@ -1176,3 +1231,48 @@ def test_run_agent_can_capture_full_success_stream_for_later_classification(
     assert early_evidence in (settings.runs_dir / outcome.dump).read_text()
     claude_popen(stdout=stream)
     assert run(settings, tmp_path).dump == ""
+
+
+@pytest.mark.parametrize("callback", ["publication_verifier", "pushed_sha_resolver"])
+def test_push_callback_repository_refusal_stops_agent_and_names_key(
+    claude_popen, settings, tmp_path, monkeypatch, callback
+):
+    from autop_runner import gitenv
+    from tests.conftest import FakePopen
+
+    # The callback may inspect another repository, so the final cwd inspection
+    # alone cannot recover its refusal.
+    unsafe = tmp_path / "secondary"
+    (unsafe / ".git").mkdir(parents=True)
+    (unsafe / ".git/config").write_text(
+        '[remote "origin"]\nuploadpack = /private/program\n'
+    )
+    stopped = []
+    monkeypatch.setattr(FakePopen, "kill", lambda self: stopped.append(self.pid))
+    claude_popen(stdout=_PUSH_THEN_HANG_EVENT)
+
+    def list_config(argv, **kwargs):
+        assert argv == [
+            "git",
+            "config",
+            "--file",
+            str(unsafe / ".git/config"),
+            "--no-includes",
+            "--null",
+            "--list",
+        ]
+        return subprocess.CompletedProcess(
+            argv, 0, b"remote.origin.uploadpack\n/private/program\0", b""
+        )
+
+    monkeypatch.setattr(gitenv.subprocess, "run", list_config)
+
+    def refuse():
+        gitenv.refuse_unsafe_local_config(unsafe)
+
+    outcome = run(settings, tmp_path, **{callback: refuse})
+    assert stopped == [4242]
+    assert outcome.ok is False
+    assert outcome.subtype == "unsafe_repository_configuration"
+    assert outcome.result == "unsafe repository configuration: remote.origin.uploadpack"
+    assert "/private/program" not in str(outcome)
