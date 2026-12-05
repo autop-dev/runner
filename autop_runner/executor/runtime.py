@@ -199,6 +199,16 @@ def run_agent(
     (spec 044, R027): keep process supervision and CLI preparation, but add no
     runner-owned ``AUTOP_*`` variable or the evidence hook that depends on them.
     """
+    # Analyst/setup sessions can start in a non-repository scratch directory.
+    # Remember an existing checkout so deleting its marker cannot disable the
+    # post-agent check. Every runner Git operation still requires strict inspection.
+    checkout_started = os.path.lexists(cwd / ".git")
+
+    def unsafe_repository_key() -> str | None:
+        if checkout_started or os.path.lexists(cwd / ".git"):
+            return gitenv.unsafe_local_config(cwd)
+        return None
+
     if (
         settings.mobile is not None
         and flow in PUBLISHING_FLOWS
@@ -354,7 +364,7 @@ def run_agent(
 
     def complete(outcome: RunOutcome) -> RunOutcome:
         sync_tool_output_telemetry(sink, tool_output_dir)
-        key = gitenv.unsafe_local_config(cwd)
+        key = unsafe_repository_key()
         if key is not None:
             return RunOutcome(
                 False,
@@ -673,7 +683,7 @@ def run_agent(
         if feeder.error is not None:
             log.warning("claude run: stdin feed failed: %r", feeder.error)
     stderr = stderr_chunks[0] if stderr_chunks else ""
-    unsafe_key = landed.get("unsafe_repository_key") or gitenv.unsafe_local_config(cwd)
+    unsafe_key = landed.get("unsafe_repository_key") or unsafe_repository_key()
     if unsafe_key is not None:
         return complete(
             RunOutcome(

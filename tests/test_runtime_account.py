@@ -19,6 +19,9 @@ from autop_runner.executor.phase_watchdog import ShellPhaseWatchdog
 from autop_runner.executor.runtime import run_agent
 from autop_runner.isolation import Isolation
 
+pytestmark = pytest.mark.usefixtures("synthetic_checkout")
+
+
 SEPARATE = Isolation("separate", agent_uid=1001, gid=20)
 CHILD = {"user": 1001, "group": 20, "extra_groups": [20, 0], "umask": 0o002}
 _HOST_IS_LINUX = sys.platform.startswith("linux")

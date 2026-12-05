@@ -562,6 +562,7 @@ def test_a_resume_ended_by_a_refused_credential_is_not_charged(monkeypatch, tmp_
     monkeypatch.setattr(recovery.implementation_hold, "check", lambda *a, **k: "")
     monkeypatch.setattr(recovery.rw, "has_unpublished_work", lambda *a, **k: True)
     monkeypatch.setattr(recovery.gitops, "head_sha", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(recovery.gitops, "worktree_base", lambda *a, **k: "main")
     monkeypatch.setattr(recovery, "run_agent", lambda *a, **k: RunOutcome(True, "ok"))
     refused = RunOutcome(False, "refused", subtype="credential_invalid")
     monkeypatch.setattr(publication_push, "checkpoint", lambda *a, **k: refused)

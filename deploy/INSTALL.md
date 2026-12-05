@@ -480,13 +480,25 @@ mkdir -p ~/autop/runner ~/autop/runner-host && chmod 700 ~/autop/runner ~/autop/
 cp /path/to/runner.json ~/autop/runner/runner.json
 # render or copy deploy/compose.yml into ~/autop/runner-host/compose.yml,
 # pinned to a resolved image digest for ghcr.io/autop-dev/runner
+autop runner enroll --config ~/autop/runner/runner.json \
+  --credential-file ~/autop/runner-host/runner-credential.json \
+  --runner-env-file ~/autop/runner-host/runner.env --url https://api.autop.dev
+#   paste the token at the hidden prompt on the host; both credential files
+#   are 0600 in runner-host/, outside every container bind mount
 docker compose -f ~/autop/runner-host/compose.yml run --rm runner runner status
-docker compose -f ~/autop/runner-host/compose.yml run --rm -it runner runner enroll --url https://api.autop.dev
-#   paste the token at the hidden prompt; the credential lands in
-#   ~/autop/runner/runner-credential.json (0600)
 docker compose -f ~/autop/runner-host/compose.yml up -d
 docker compose -f ~/autop/runner-host/compose.yml logs -f runner      # "registered: repos=[…] runtimes=[…]"
 ```
+
+Enroll on the host before running any Compose command (including `status`):
+the required `runner.env` is created by enrollment. Docker reads it after
+the agent env file, and the runner consumes and removes the token from its
+process environment before starting children. Never mount `runner-host/` or
+place either credential file under `runner/` or the clones directory. For a
+custom location, set `AUTOP_RUNNER_ENV_FILE` to the host-only `runner.env`.
+For an existing manual install with a credential in mounted state, stop it
+and run `autop runner setup --home ~/autop` to migrate that credential before
+starting it again; setup removes the mounted copy.
 
 Building the image locally (`autop runner setup --build`, or by hand from a
 checkout of this repository) still honours `AUTOP_UID`, `AUTOP_GID` and

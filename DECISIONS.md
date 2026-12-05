@@ -1795,3 +1795,30 @@ by this review; subprocess fakes cover the command/environment contract,
 listing failures and executor refusal propagation. No network or provider
 CLI is involved. Rejected: continuing to duplicate Git's syntax in Python,
 or using implicit config scopes that could follow untrusted includes.
+
+### 2026-12-05 — R060: inspect exact metadata paths; keep manual credentials off mounts
+
+For spec 095 FR-012, metadata pointers trim only trailing CR/LF, matching
+Git's `read_gitfile_raw` and `get_common_dir_noenv` in
+[setup.c](https://github.com/git/git/blob/master/setup.c). The exact `gitdir: `
+prefix is required; spaces and tabs in either pointer remain path characters.
+Refuse paths without a `.git` marker as unsupported rather than letting Git
+discover an uninspected ancestor or bare repository. Missing config files
+inside supported metadata remain allowed as the spec requires. Rejected:
+whitespace normalization or treating absent metadata as safe. Runtime sessions
+remember whether their cwd was a checkout before the agent starts, so removing
+its marker still refuses. Analyst/setup sessions that start in non-repository
+scratch keep their existing outcomes; a newly created checkout is inspected,
+and any subsequent runner Git command still requires strict inspection.
+Existing flow integration tests and a scratch-versus-Git regression cover
+this distinction.
+
+For FR-015, manual enrollment runs on the host and accepts `--runner-env-file`
+to use setup's private environment-file writer. Both the JSON credential and
+Docker env file live in `runner-host/`, outside bind mounts; checked-in Compose
+requires the latter after the agent env file. The manual installation guide
+includes setup's migration path for existing mounted credentials. Rejected:
+container enrollment into mounted state, because Docker Desktop's bind mounts
+do not enforce the distinct accounts' file permissions. Regression coverage
+checks enrollment, file modes, Compose wiring and runtime token consumption
+with fake plane calls; no live enrollment or account switch is performed.

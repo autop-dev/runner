@@ -78,6 +78,11 @@ under separate OS accounts: the runner account owns the runner credential and
 private process state, while the agent account can use only the shared-group
 job socket, clones, and worktrees it needs. The credential is stored in a
 host-only environment file kept off bind mounts.
+Manual installs enroll on the host with `--credential-file` and
+`--runner-env-file` pointing into `~/autop/runner-host/`; Docker reads the
+required env file without mounting it. Follow the
+[manual enrollment commands](deploy/INSTALL.md#a22-enroll-and-run), including
+the migration step for older installs with a credential in mounted state.
 
 Direct-host mode uses a shared account: the runner and agent CLIs have the
 same access as the host user, with Autop's hooks and command guards but no OS

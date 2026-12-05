@@ -209,6 +209,7 @@ def test_mobile_step_shares_install_lock(monkeypatch, tmp_path):
                 target = pathlib.Path(argv[-1])
                 (target / "bin").mkdir(parents=True)
                 (target / "bin/flutter").write_text("")
+                (target / ".git").mkdir()
             return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     (tmp_path / ".fvmrc").write_text('{"flutter": "3.24.3"}')

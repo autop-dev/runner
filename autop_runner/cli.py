@@ -112,6 +112,11 @@ def _parser() -> argparse.ArgumentParser:
         if name == "enroll":
             sp.add_argument("--url", help=f"Autop API URL (or {ENV_URL})")
             sp.add_argument(
+                "--runner-env-file",
+                type=pathlib.Path,
+                help="also write a private Docker env file on the host, outside bind mounts",
+            )
+            sp.add_argument(
                 "--token-stdin",
                 action="store_true",
                 help=f"read the enrollment token from stdin (else {ENV_ENROLL_TOKEN} "
@@ -529,13 +534,24 @@ def cmd_enroll(args, config_path: pathlib.Path) -> int:
     if not reg.get("enrolled"):
         print("enroll: Autop did not issue a credential")
         return 1
-    credstore.save(
-        args.credential_file,
-        credstore.Credential(
-            url=client.url, runner_id=reg["runner_id"], token=client.token
-        ),
+    credential = credstore.Credential(
+        url=client.url, runner_id=reg["runner_id"], token=client.token
     )
+    credstore.save(args.credential_file, credential)
     client.close()
+    if args.runner_env_file is not None:
+        from autop_runner.setup.isolation_migrate import (
+            MigrationError,
+            write_credential_env,
+        )
+
+        try:
+            write_credential_env(args.runner_env_file, credential)
+        except (OSError, MigrationError) as exc:
+            print(
+                f"enroll: credential saved, but Docker environment handoff failed: {exc}"
+            )
+            return 1
     caps = reg.get("capabilities") or {}
     print(
         f"enrolled runner {reg['runner_id']}; credential saved to "

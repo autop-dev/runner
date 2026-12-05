@@ -316,6 +316,7 @@ def test_an_aborted_job_stops_before_the_next_push(monkeypatch, tmp_path):
 
 
 def test_the_checkpoint_skips_the_push_for_a_cancelled_run(monkeypatch, tmp_path):
+    (tmp_path / ".git").mkdir()
     published = []
     monkeypatch.setattr(
         publication_push, "publish_changed_run", lambda *a, **k: published.append(a)

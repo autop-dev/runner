@@ -214,6 +214,7 @@ def test_outcome_contract_names_the_autop_markers():
 
 @pytest.fixture
 def seams(monkeypatch, tmp_path):
+    (tmp_path / ".git").mkdir(exist_ok=True)
     state = {"runs": [], "snapshots": [], "heads": [SHA, SHA]}
     wt = gitops.WorktreePath(tmp_path)
     monkeypatch.setattr(rw, "review_worktree", lambda *a, **k: (wt, None))

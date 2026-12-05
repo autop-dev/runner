@@ -178,6 +178,13 @@ RESULT_EVENT = (
 
 
 @pytest.fixture
+def synthetic_checkout(tmp_path):
+    """A supported checkout marker for runtime tests with fake agent processes."""
+    (tmp_path / ".git").mkdir()
+    return tmp_path
+
+
+@pytest.fixture
 def settings(tmp_path):
     from autop_runner.executor.settings import RuntimeSettings
 

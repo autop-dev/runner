@@ -1,14 +1,15 @@
 # Autop runner with separate runner and agent accounts by default.
 #
 #   cd runner && export AUTOP_REPOS_DIR=$HOME/autop/repos
+#   autop runner enroll --config ~/autop/runner/runner.json \
+#     --credential-file ~/autop/runner-host/runner-credential.json \
+#     --runner-env-file ~/autop/runner-host/runner.env --url https://api.autop.dev
 #   docker compose -f deploy/compose.yml build
-#   docker compose -f deploy/compose.yml run --rm runner runner enroll --url https://api.autop.dev
 #   docker compose -f deploy/compose.yml up -d            # runs `autop runner run`
 #   docker compose -f deploy/compose.yml stop             # drain: finish current job, exit
 #
 # Mounts (and nothing else of the host):
-#   ~/autop/runner      → /home/autop/.autop   runner.json (non-secret), the runner
-#                          credential (0600, written by `enroll`), run state. Its
+#   ~/autop/runner      → /home/autop/.autop   runner.json (non-secret), run state. Its
 #                          own directory, so a host runner's pid file and the
 #                          container's can never be confused.
 #   $AUTOP_REPOS_DIR    → the same absolute path   the clones named in runner.json.
@@ -19,6 +20,9 @@
 #                          an engine VM needs only ~/autop shared, never ~.
 #   agent login         → env file read by Docker (never by the runner, never in
 #                          the image); optional read-only file mounts below.
+#   runner credential   → host-only runner-host/runner.env (0600), read by Docker
+#                          as environment, never mounted. Enroll on the host;
+#                          never put runner-credential.json in mounted state.
 #   agent-home volume   → /home/autop/.claude   the agent CLI's writable state.
 # Nothing of the host's git configuration: the commit identity comes from Autop
 # with each job (spec 027).
@@ -46,6 +50,8 @@ services:
     stop_grace_period: 65m
     env_file:
       - path: ${AUTOP_AGENT_ENV_FILE:-${HOME}/.config/autop/agent.env}
+        required: true
+      - path: ${AUTOP_RUNNER_ENV_FILE:-${HOME}/autop/runner-host/runner.env}
         required: true
     environment:
       AUTOP_EXECUTION: container

@@ -22,6 +22,7 @@ def _installed(root: pathlib.Path, version: str) -> pathlib.Path:
     sdk = root / "flutter" / version
     (sdk / "bin").mkdir(parents=True)
     (sdk / "bin/flutter").write_text("")
+    (sdk / ".git").mkdir()
     return sdk
 
 
@@ -35,6 +36,7 @@ class _Run:
             target = pathlib.Path(argv[-1])
             (target / "bin").mkdir(parents=True)
             (target / "bin/flutter").write_text("")
+            (target / ".git").mkdir()
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
 
@@ -102,7 +104,6 @@ def test_sdk_children_receive_hardened_environment_without_credentials(
 
 def test_reused_sdk_refuses_unsafe_configuration(tmp_path):
     sdk = _installed(tmp_path, "3.24.3")
-    (sdk / ".git").mkdir()
     (sdk / ".git/config").write_text(
         '[remote "origin"]\nuploadpack = /secret/program\n'
     )

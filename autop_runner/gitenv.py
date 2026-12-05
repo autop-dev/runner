@@ -283,10 +283,11 @@ def _git_dirs(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     if stat.S_ISDIR(mode):
         git_dir = marker
     elif stat.S_ISREG(mode):
-        line = _read_text(marker).strip()
-        if not line.lower().startswith("gitdir:"):
+        # Git removes trailing CR/LF only; spaces and tabs belong to the path.
+        line = _read_text(marker).rstrip("\r\n")
+        if not line.startswith("gitdir: "):
             raise ValueError("invalid gitdir file")
-        target = line.split(":", 1)[1].strip()
+        target = line[len("gitdir: ") :]
         if not target or "\n" in target or "\0" in target:
             raise ValueError("invalid gitdir path")
         git_dir = pathlib.Path(target)
@@ -305,7 +306,7 @@ def _git_dirs(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     else:
         if not stat.S_ISREG(common_mode):
             raise OSError("commondir is not a regular file")
-        target = _read_text(git_dir / "commondir").strip()
+        target = _read_text(git_dir / "commondir").rstrip("\r\n")
         if not target or "\n" in target or "\0" in target:
             raise ValueError("invalid commondir path")
         common_dir = pathlib.Path(target)
@@ -320,12 +321,8 @@ def unsafe_local_config(path: pathlib.Path) -> str | None:
     """List each config with hardened Git; return an unsafe key or failure marker."""
     path = pathlib.Path(path)
     try:
-        (path / ".git").stat()
-    except FileNotFoundError:
-        return None
-    except OSError:
-        return INSPECTION_FAILED
-    try:
+        # Only checkout roots are supported. Without .git, Git could discover
+        # an ancestor or bare repository whose configuration we never inspected.
         common_dir, git_dir = _git_dirs(path)
     except (OSError, UnicodeError, ValueError):
         return INSPECTION_FAILED

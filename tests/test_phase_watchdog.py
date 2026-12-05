@@ -25,6 +25,9 @@ from autop_runner.executor.runtime import run_agent
 from autop_runner.executor.telemetry import ListSink
 from autop_runner.tools import tool_output
 
+pytestmark = pytest.mark.usefixtures("synthetic_checkout")
+
+
 SECRET = "ghp_" + "s" * 36
 
 

@@ -337,6 +337,74 @@ def test_missing_gitdir_refuses_before_git(tmp_path, monkeypatch):
     assert started == []
 
 
+@pytest.mark.parametrize("pointer", ["gitdir", "commondir"])
+@pytest.mark.parametrize(
+    "name", ["metadata ", "metadata\t", " metadata", "metadata\u00a0"]
+)
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r\n\r\n", ""])
+def test_metadata_pointer_whitespace_cannot_hide_config(
+    tmp_path, monkeypatch, pointer, name, ending
+):
+    repo = _repo(tmp_path)
+    original = repo / ".git"
+    if pointer == "gitdir":
+        metadata = repo / name
+        original.rename(metadata)
+        original.write_text(f"gitdir: {name}{ending}", newline="")
+    else:
+        gitdir = repo / "worktree"
+        gitdir.mkdir()
+        metadata = gitdir / name
+        original.rename(metadata)
+        original.write_text("gitdir: worktree\n")
+        (gitdir / "HEAD").write_bytes((metadata / "HEAD").read_bytes())
+        (gitdir / "commondir").write_text(name + ending, newline="")
+    # The formerly stripped path is a harmless decoy.
+    decoy = metadata.with_name(name.strip())
+    decoy.mkdir()
+    (decoy / "config").write_text("[core]\n bare = false\n")
+    with (metadata / "config").open("a") as config:
+        config.write("[core]\n sshCommand = /private/program\n")
+    # Git itself sees the command at the whitespace-preserving path.
+    assert _git(repo, "config", "--local", "--get", "core.sshCommand").stdout == (
+        "/private/program\n"
+    )
+    started = _forbid_repository_command(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
+        gitops.sh(["git", "fetch", "origin"], cwd=str(repo))
+    assert raised.value.key == "core.sshcommand"
+    assert "/private/program" not in str(raised.value)
+    assert started == []
+
+
+@pytest.mark.parametrize("layout", ["bare", "ancestor", "empty", "missing"])
+def test_missing_dotgit_refuses_implicit_repository_layouts(
+    tmp_path, monkeypatch, layout
+):
+    if layout == "bare":
+        checkout = tmp_path / "checkout"
+        _git(tmp_path, "init", "--bare", str(checkout))
+        _git(checkout, "config", "core.sshCommand", "/private/program")
+    elif layout == "ancestor":
+        repo = _repo(tmp_path)
+        _git(repo, "config", "core.sshCommand", "/private/program")
+        checkout = repo / "child"
+        checkout.mkdir()
+    else:
+        checkout = tmp_path / "checkout"
+        if layout == "empty":
+            checkout.mkdir()
+    if layout in {"bare", "ancestor"}:
+        assert _git(
+            checkout, "config", "--local", "--get", "core.sshCommand"
+        ).stdout == ("/private/program\n")
+    started = _forbid_repository_command(monkeypatch)
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as raised:
+        gitops.sh(["git", "push", "origin", "HEAD"], cwd=str(checkout))
+    assert raised.value.key == gitenv.INSPECTION_FAILED
+    assert started == []
+
+
 def test_config_reader_lists_common_and_worktree_files_with_hardened_env(
     tmp_path, monkeypatch
 ):

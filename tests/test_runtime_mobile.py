@@ -12,6 +12,8 @@ from autop_runner.executor.telemetry import ListSink
 from autop_runner.mobile import devices
 from autop_runner.mobile.probe import Check, Report
 
+pytestmark = pytest.mark.usefixtures("synthetic_checkout")
+
 
 def settings(tmp_path, capabilities=("mobile-ios", "mobile-android")):
     # Runtime-mobile tests exercise lease and environment behavior, not SDK
@@ -20,6 +22,7 @@ def settings(tmp_path, capabilities=("mobile-ios", "mobile-android")):
     flutter = tmp_path / "state/toolchains/flutter/3.24.3/bin/flutter"
     flutter.parent.mkdir(parents=True)
     flutter.touch()
+    (flutter.parent.parent / ".git").mkdir()
     profile = MobileProfile(tmp_path / "android", tmp_path / "java", "3.24.3")
     return RuntimeSettings(
         state_dir=tmp_path / "state",

@@ -1,4 +1,5 @@
 import json
+import pathlib
 import stat
 import subprocess
 
@@ -190,6 +191,66 @@ def test_enroll_saves_the_credential_0600_and_never_prints_it(
     assert json.loads(cred.read_text())["token"] == CREDENTIAL
     # The one-time token is spent.
     assert main(argv) == 4
+
+
+def test_manual_compose_enrollment_keeps_credentials_off_mounts(
+    plane, config_file, tmp_path, capsys, monkeypatch
+):
+    from tests.fakeplane import CREDENTIAL, ENROLL
+
+    home = tmp_path / "autop"
+    state = home / "runner"
+    state.mkdir(parents=True)
+    config = state / "runner.json"
+    config.write_bytes(config_file.read_bytes())
+    host = home / "runner-host"
+    credential = host / "runner-credential.json"
+    runner_env = host / "runner.env"
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _prompt: ENROLL)
+    assert (
+        main(
+            [
+                "runner",
+                "enroll",
+                "--config",
+                str(config),
+                "--credential-file",
+                str(credential),
+                "--runner-env-file",
+                str(runner_env),
+                "--url",
+                "https://api.autop.test",
+            ]
+        )
+        == 0
+    )
+    output = capsys.readouterr().out
+    assert CREDENTIAL not in output and ENROLL not in output
+    assert stat.S_IMODE(host.stat().st_mode) == 0o700
+    for path in (credential, runner_env):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not (state / "runner-credential.json").exists()
+    assert not (state / "runner.env").exists()
+
+    compose = (pathlib.Path(__file__).parents[1] / "deploy" / "compose.yml").read_text()
+    service = compose.split("services:\n", 1)[1]
+    env_files = service.split("    env_file:\n", 1)[1].split("    environment:", 1)[0]
+    assert "${AUTOP_RUNNER_ENV_FILE:-${HOME}/autop/runner-host/runner.env}" in env_files
+    assert env_files.index("AUTOP_AGENT_ENV_FILE") < env_files.index(
+        "AUTOP_RUNNER_ENV_FILE"
+    )
+    assert env_files.rstrip().endswith("required: true")
+    volumes = service.split("    volumes:\n", 1)[1].split("    network_mode:", 1)[0]
+    assert "runner-host" not in volumes and "AUTOP_RUNNER_ENV_FILE" not in volumes
+
+    # Simulate Docker's env-file handoff and the runner's first credential load.
+    for line in runner_env.read_text().splitlines():
+        key, value = line.split("=", 1)
+        monkeypatch.setenv(key, value)
+    loaded = credstore.load(state / "runner-credential.json")
+    assert loaded.token == CREDENTIAL
+    assert "AUTOP_RUNNER_TOKEN" not in cli.os.environ
+    assert "AUTOP_RUNNER_TOKEN" not in git_read_env()
 
 
 def test_container_enrollment_enters_runner_account_before_state_access(

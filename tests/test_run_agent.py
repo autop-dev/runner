@@ -30,6 +30,9 @@ from autop_runner.executor.transport import PytestGateWatchdog
 from autop_runner.tools import tool_output
 from autop_runner.tools.verification_guard import launch_path
 
+pytestmark = pytest.mark.usefixtures("synthetic_checkout")
+
+
 _MAX_TURNS_EVENT = (
     '{"type":"system","subtype":"vcs_state_changed","kind":"push",'
     '"cwd":"/w","uuid":"u1","session_id":"s1"}\n'
@@ -136,6 +139,37 @@ def run(settings, tmp_path, **kw):
     return run_agent(tmp_path, prompt, settings=settings, **kw)
 
 
+def test_agent_removing_checkout_marker_is_refused(
+    claude_popen, settings, tmp_path, monkeypatch
+):
+    claude_popen(stdout=_SUCCESS_EVENT)
+    popen = runtime.subprocess.Popen
+
+    def remove_marker(*args, **kwargs):
+        (tmp_path / ".git").rmdir()
+        return popen(*args, **kwargs)
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", remove_marker)
+    outcome = run(settings, tmp_path)
+    assert not outcome.ok
+    assert outcome.subtype == "unsafe_repository_configuration"
+    assert outcome.result == "unsafe repository configuration: inspection failed"
+
+
+def test_non_repository_analyst_scratch_keeps_its_outcome(
+    claude_popen, settings, tmp_path
+):
+    (tmp_path / ".git").rmdir()
+    claude_popen(stdout=_SUCCESS_EVENT)
+    assert run(settings, tmp_path, extra_args=["--tools", ""]).ok
+    # Scratch is not a safe repository: runner Git must still refuse it.
+    from autop_runner import gitenv
+    from autop_runner.executor import gitops
+
+    with pytest.raises(gitenv.UnsafeRepositoryConfig, match="inspection failed"):
+        gitops.sh(["git", "fetch", "origin"], cwd=str(tmp_path))
+
+
 class _ImmediateTimer:
     """Runs its callback synchronously from start(): deterministic timeouts."""
 
@@ -163,7 +197,7 @@ def test_unsafe_repository_config_has_fixed_failure_outcome(
 ):
     from autop_runner.executor import external
 
-    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git").mkdir(exist_ok=True)
     (tmp_path / ".git" / "config").write_text('[protocol "ext"]\n\tallow = always\n')
     monkeypatch.setattr(
         external,
