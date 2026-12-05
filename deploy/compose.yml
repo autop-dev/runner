@@ -1,14 +1,15 @@
-# Autop runner in a container — the default install (FR-026; deploy/INSTALL.md).
+# Autop runner with separate runner and agent accounts by default.
 #
 #   cd runner && export AUTOP_REPOS_DIR=$HOME/autop/repos
+#   autop runner enroll --config ~/autop/runner/runner.json \
+#     --credential-file ~/autop/runner-host/runner-credential.json \
+#     --runner-env-file ~/autop/runner-host/runner.env --url https://api.autop.dev
 #   docker compose -f deploy/compose.yml build
-#   docker compose -f deploy/compose.yml run --rm runner runner enroll --url https://api.autop.dev
 #   docker compose -f deploy/compose.yml up -d            # runs `autop runner run`
 #   docker compose -f deploy/compose.yml stop             # drain: finish current job, exit
 #
 # Mounts (and nothing else of the host):
-#   ~/autop/runner      → /home/autop/.autop   runner.json (non-secret), the runner
-#                          credential (0600, written by `enroll`), run state. Its
+#   ~/autop/runner      → /home/autop/.autop   runner.json (non-secret), run state. Its
 #                          own directory, so a host runner's pid file and the
 #                          container's can never be confused.
 #   $AUTOP_REPOS_DIR    → the same absolute path   the clones named in runner.json.
@@ -19,6 +20,9 @@
 #                          an engine VM needs only ~/autop shared, never ~.
 #   agent login         → env file read by Docker (never by the runner, never in
 #                          the image); optional read-only file mounts below.
+#   runner credential   → host-only runner-host/runner.env (0600), read by Docker
+#                          as environment, never mounted. Enroll on the host;
+#                          never put runner-credential.json in mounted state.
 #   agent-home volume   → /home/autop/.claude   the agent CLI's writable state.
 # Nothing of the host's git configuration: the commit identity comes from Autop
 # with each job (spec 027).
@@ -37,10 +41,9 @@ services:
     # (a drain) is remembered and not undone.
     restart: unless-stopped
     init: true
-    # The image is uid-agnostic (D69): run as the host user so clones and
-    # worktrees keep their owner, with group 0 for a writable HOME.
-    user: "${AUTOP_UID:-1000}:${AUTOP_GID:-1000}"
-    group_add: ["0"]
+    # Start as root only long enough to enter the runner account and retain
+    # SETUID/SETGID for agent children; isolation.py drops every other privilege.
+    user: "0:0"
     # SIGTERM = drain: finish the current job (up to AUTOP_JOB_TIMEOUT, 60 min
     # by default), claim nothing new, exit 0.
     stop_signal: SIGTERM
@@ -48,8 +51,13 @@ services:
     env_file:
       - path: ${AUTOP_AGENT_ENV_FILE:-${HOME}/.config/autop/agent.env}
         required: true
+      - path: ${AUTOP_RUNNER_ENV_FILE:-${HOME}/autop/runner-host/runner.env}
+        required: true
     environment:
       AUTOP_EXECUTION: container
+      AUTOP_RUNNER_UID: "${AUTOP_RUNNER_UID:-1000}"
+      AUTOP_RUNNER_GID: "${AUTOP_RUNNER_GID:-1000}"
+      AUTOP_AGENT_UID: "${AUTOP_AGENT_UID:-1001}"
     volumes:
       - ${AUTOP_CONTAINER_HOME:-${HOME}/autop/runner}:/home/autop/.autop
       - ${AUTOP_REPOS_DIR:?set AUTOP_REPOS_DIR to the directory holding your Autop clones}:${AUTOP_REPOS_DIR}
@@ -62,6 +70,7 @@ services:
     # network (nothing listens; nothing needs to reach the runner).
     network_mode: bridge
     cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
     security_opt: ["no-new-privileges:true"]
     logging:
       driver: json-file

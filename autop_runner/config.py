@@ -38,7 +38,7 @@ def git_read_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     repo path (`-C <path> ...`): `gitenv.scrub` of `base` (default
     `os.environ`; pass an explicit mapping in tests), so an inherited
     `GIT_DIR` cannot make every child answer for one repository."""
-    return gitenv.scrub(os.environ if base is None else base)
+    return gitenv.runner_git_env(os.environ if base is None else base)
 
 
 def valid_full_name(full_name: str) -> bool:
@@ -186,7 +186,12 @@ class RunnerConfig:
         mapped directory is not ready: reporting it would let the plane offer
         work the runner can only refuse. Calls `git remote get-url` once per
         child of `repos_dir`; keep `repos_dir` to the runner's own clones."""
-        explicit = [r for r in self.repos if (r.workspace / ".git").exists()]
+        explicit = [
+            r
+            for r in self.repos
+            if (r.workspace / ".git").exists()
+            and gitenv.unsafe_local_config(r.workspace) is None
+        ]
         seen = {r.full_name.lower() for r in explicit}
         found: list[RepoMapping] = []
         for path, full_name in _discover(self.repos_dir):
@@ -212,12 +217,16 @@ class RunnerConfig:
         wanted = full_name.lower()
         for r in self.repos:
             if r.full_name.lower() == wanted:
+                gitenv.refuse_unsafe_local_config(r.workspace)
                 return r.workspace
         if self.repos_dir is not None:
-            likely = self.repos_dir / full_name.split("/")[-1]
-            name = _origin_name(likely)
-            if name is not None and name.lower() == wanted:
-                return likely
+            for likely in (
+                self.repos_dir / full_name.split("/")[-1],
+                self.repos_dir.joinpath(*wanted.split("/")),
+            ):
+                name = _origin_name(likely, refuse_unsafe=True)
+                if name is not None and name.lower() == wanted:
+                    return likely
         for path, name in _discover(self.repos_dir):
             if name.lower() == wanted:
                 return path
@@ -239,7 +248,7 @@ class RunnerConfig:
         return self.repos_dir.joinpath(*full_name.lower().split("/"))
 
 
-def _origin_name(path: pathlib.Path) -> str | None:
+def _origin_name(path: pathlib.Path, *, refuse_unsafe: bool = False) -> str | None:
     """`owner/name` from `path`'s `origin` remote, or None if `path` is not a
     git checkout, has no readable `origin`, or that origin is not a
     well-formed GitHub `owner/name` (also rejects a syntactically-permissive
@@ -255,8 +264,12 @@ def _origin_name(path: pathlib.Path) -> str | None:
             text=True,
             timeout=10,
             check=False,
-            env=git_read_env(),
+            env=gitenv.runner_repository_env(path),
         )
+    except gitenv.UnsafeRepositoryConfig:
+        if refuse_unsafe:
+            raise
+        return None
     except (OSError, subprocess.SubprocessError):
         return None
     if r.returncode != 0:

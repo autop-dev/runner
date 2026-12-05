@@ -131,7 +131,7 @@ IDENT = ["-c", "user.email=t@t", "-c", "user.name=t"]
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def world(tmp_path, monkeypatch, fixture_file_transport):
     monkeypatch.setattr(publication, "PR_INDEXING_ATTEMPTS", 1)
     monkeypatch.setattr(publication, "PR_LOOKUP_RETRY_SECONDS", 0.0)
     origin = tmp_path / "origin.git"
@@ -317,15 +317,15 @@ def test_pytest_gate_recovery_preserves_and_opens_an_unready_draft(world, tmp_pa
     wt = world.clone.parent / "app--feat-issue-7"
     git(world.clone, "worktree", "add", "-q", "-b", BRANCH, str(wt), "origin/main")
     (wt / "wip.py").write_text("wip\n")
+    # This direct recovery call has no broker/job environment. Ambient identity
+    # variables are scrubbed, so give the disposable repo its own identity.
+    git(wt, "config", "user.name", "r")
+    git(wt, "config", "user.email", "r@r")
     world.gh()
     env = {
         "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
         "GH_STATE": str(tmp_path / "gh.json"),
         "HOME": str(tmp_path),
-        "GIT_AUTHOR_NAME": "r",
-        "GIT_AUTHOR_EMAIL": "r@r",
-        "GIT_COMMITTER_NAME": "r",
-        "GIT_COMMITTER_EMAIL": "r@r",
     }
     outcome, pr, saved = recovery.recover_pytest_gate_timeout(
         "acme/app",
@@ -347,6 +347,9 @@ def test_pytest_gate_recovery_preserves_and_opens_an_unready_draft(world, tmp_pa
     assert "not ready for review" in note[note.index("--body") + 1]
     assert git(world.origin, "log", "-1", "--format=%s", BRANCH).startswith(
         "chore(wip): preserve unpublished work for #7"
+    )
+    assert git(world.origin, "log", "-1", "--format=%an <%ae>|%cn <%ce>", BRANCH) == (
+        "r <r@r>|r <r@r>"
     )
 
 
@@ -561,6 +564,7 @@ def test_a_resume_ended_by_a_refused_credential_is_not_charged(monkeypatch, tmp_
     monkeypatch.setattr(recovery.implementation_hold, "check", lambda *a, **k: "")
     monkeypatch.setattr(recovery.rw, "has_unpublished_work", lambda *a, **k: True)
     monkeypatch.setattr(recovery.gitops, "head_sha", lambda *a, **k: "a" * 40)
+    monkeypatch.setattr(recovery.gitops, "worktree_base", lambda *a, **k: "main")
     monkeypatch.setattr(recovery, "run_agent", lambda *a, **k: RunOutcome(True, "ok"))
     refused = RunOutcome(False, "refused", subtype="credential_invalid")
     monkeypatch.setattr(publication_push, "checkpoint", lambda *a, **k: refused)

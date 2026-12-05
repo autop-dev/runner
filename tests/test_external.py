@@ -21,6 +21,9 @@ from autop_runner.executor.external import guard_script
 from autop_runner.executor.runtime import run_agent
 from autop_runner.executor.telemetry import ListSink
 
+pytestmark = pytest.mark.usefixtures("synthetic_checkout")
+
+
 CODEX_STREAM = (
     json.dumps({"type": "thread.started", "thread_id": "t-1"})
     + "\n"

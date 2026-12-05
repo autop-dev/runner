@@ -30,6 +30,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
+from autop_runner import gitenv
 from autop_runner.executor import gitops
 from autop_runner.executor.diagnostics import (
     PORCELAIN_MARK,
@@ -237,6 +238,8 @@ def prepare_review_worktree(
         wt, failure = review_worktree(repo_dir, branch, job_key, env=env)
     except gitops.WorktreeBusyError:
         raise
+    except gitenv.UnsafeRepositoryConfig:
+        raise
     except (OSError, RuntimeError) as exc:
         return fallback, PreflightFailure(
             WORKTREE_PROBE_FAILED if fallback.exists() else WORKTREE_MISSING,
@@ -248,6 +251,8 @@ def prepare_review_worktree(
     try:
         return wt, reset_review_worktree(wt, repo_dir, branch, job_key, env=env)
     except gitops.WorktreeBusyError:
+        raise
+    except gitenv.UnsafeRepositoryConfig:
         raise
     except (OSError, RuntimeError) as exc:
         return wt, PreflightFailure(

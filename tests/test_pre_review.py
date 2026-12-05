@@ -30,6 +30,7 @@ from autop_runner.executor.prompts import Conventions
 from autop_runner.executor.routing import FlowRoute
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.worker import Worker
+from tests.conftest import git_metadata
 from tests.fakeplane import CREDENTIAL, FakePlane
 
 SHA = "a" * 40
@@ -214,6 +215,7 @@ def test_outcome_contract_names_the_autop_markers():
 
 @pytest.fixture
 def seams(monkeypatch, tmp_path):
+    git_metadata(tmp_path / ".git")
     state = {"runs": [], "snapshots": [], "heads": [SHA, SHA]}
     wt = gitops.WorktreePath(tmp_path)
     monkeypatch.setattr(rw, "review_worktree", lambda *a, **k: (wt, None))
@@ -1086,7 +1088,9 @@ def _script(path: pathlib.Path, body: str) -> pathlib.Path:
     return path
 
 
-def test_pre_review_reviews_repairs_and_reports_the_pushed_head(tmp_path, monkeypatch):
+def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
+    tmp_path, monkeypatch, fixture_file_transport
+):
     monkeypatch.setattr(publication, "PR_INDEXING_ATTEMPTS", 1)
     origin = tmp_path / "origin.git"
     _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -1241,3 +1245,27 @@ def test_a_login_refusal_after_a_clean_chunk_is_still_unhealthy(
     assert block["result"] == "provider_auth_fault"
     assert block["reviewer_healthy"] is False
     assert "verdict" not in block and "fix" not in block
+
+
+def test_repair_repository_refusal_is_not_a_retryable_runtime_failure(
+    seams, tmp_path, monkeypatch
+):
+    from autop_runner.gitenv import UnsafeRepositoryConfig
+
+    def refuse(*args, **kwargs):
+        raise UnsafeRepositoryConfig("remote.origin.uploadpack")
+
+    monkeypatch.setattr(prv, "run_flow_agent", refuse)
+    with pytest.raises(UnsafeRepositoryConfig, match=r"remote\.origin\.uploadpack"):
+        prv.pre_review_fix(_ctx(tmp_path), BLOCKERS)
+    assert seams["publications"] == []
+
+
+def test_reviewer_repository_refusal_does_not_fail_open(reads, tmp_path):
+    from autop_runner.gitenv import UnsafeRepositoryConfig
+
+    def refuse(*args, **kwargs):
+        raise UnsafeRepositoryConfig("remote.origin.uploadpack")
+
+    with pytest.raises(UnsafeRepositoryConfig, match=r"remote\.origin\.uploadpack"):
+        _flow(reads, tmp_path, refuse)

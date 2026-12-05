@@ -18,6 +18,7 @@ import shlex
 import subprocess
 from collections.abc import Callable, Mapping
 
+from autop_runner import gitenv
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.prepare import READ_TIMEOUT
 from autop_runner.executor.retro_codex import run_codex_analyst
@@ -156,10 +157,18 @@ class AuditTools:
         )
 
     def _execute(self, argv: list[str], answers=(0,)) -> tuple[bool, str]:
+        env = self.env
+        if argv[:1] == ["git"]:
+            # The guard admits at most one leading -C. Inspect its resolved
+            # checkout, not the audit scratch that is the subprocess cwd.
+            target = argv[2] if argv[1:2] == ["-C"] else "."
+            env = gitenv.runner_repository_env(
+                pathlib.Path(self._path(target)), self.env
+            )
         done = self.run(
             argv,
             cwd=self.root,
-            env=self.env,
+            env=env,
             timeout=READ_TIMEOUT,
             capture_output=True,
             text=True,

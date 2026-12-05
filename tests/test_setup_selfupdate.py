@@ -3,6 +3,7 @@ import sys
 
 import pytest
 
+from autop_runner.credstore import Credential
 from autop_runner.setup import selfupdate
 from autop_runner.setup.selfupdate import VENV, Installer
 
@@ -169,3 +170,21 @@ def test_reexec_uses_the_autop_on_path_then_the_recorded_one(monkeypatch):
         ("/recorded/autop", ["/recorded/autop", *argv]),
         ("/old/bin/autop", ["/old/bin/autop", *argv]),
     ]
+
+
+def test_reexec_keeps_credential():
+    seen = []
+    credential = Credential("https://api.autop.test", "runner-1", "secret")
+
+    def execve(path, argv, env):
+        seen.append((path, argv, env))
+
+    with pytest.raises(SystemExit):
+        selfupdate.reexec(
+            ["runner", "setup", "--no-self-update"],
+            autop="/new/autop",
+            credential=credential,
+            execve=execve,
+        )
+    assert seen[0][2]["AUTOP_RUNNER_TOKEN"] == "secret"
+    assert seen[0][2]["AUTOP_URL"] == "https://api.autop.test"

@@ -12,6 +12,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import socket
 import stat
 import subprocess
@@ -20,6 +21,7 @@ import threading
 
 import pytest
 
+from autop_runner import gitenv
 from autop_runner.client import PlaneClient
 from autop_runner.config import RunnerConfig, git_read_env
 from autop_runner.credentials.env import STRIPPED
@@ -322,7 +324,7 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, fixture_file_transport):
     return World(tmp_path)
 
 
@@ -796,6 +798,38 @@ def test_codex_tools_cannot_reach_a_credential_outside_the_scratch(world):
     _clean(world)
 
 
+def test_codex_tool_repository_refusal_reaches_fixed_job_outcome(world, monkeypatch):
+    original = audit_codex.AuditTools._git
+    calls = []
+
+    def changed_checkout(tools, args):
+        repo = pathlib.Path(tools.root) / "api"
+        git(repo, "config", "core.sshCommand", "private-command-canary")
+        try:
+            return original(tools, args)
+        finally:
+            # Restore only the fixture injection so cleanup cannot be the
+            # source of the refusal this test expects from the dynamic tool.
+            git(repo, "config", "--unset", "core.sshCommand")
+            calls.append(True)
+
+    monkeypatch.setattr(audit_codex.AuditTools, "_git", changed_checkout)
+    _, report = world.run(
+        [DOCUMENT],
+        route=CODEX,
+        env={
+            "TOOL_CALLS": json.dumps(
+                [["git", {"command": "git -C api -c core.fsmonitor=false ls-files"}]]
+            )
+        },
+    )
+    assert calls == [True]
+    assert report["action"] == "fail"
+    assert "unsafe repository configuration: core.sshcommand" in json.dumps(report)
+    assert "private-command-canary" not in json.dumps(report)
+    _clean(world)
+
+
 def test_codex_invalid_output_is_retried_in_the_same_thread(world):
     _, report = world.run(["Here is my audit.", DOCUMENT], route=CODEX)
 
@@ -1024,6 +1058,24 @@ def test_the_guard_admits_only_plain_git_reads_inside_the_scratch(
     assert json.loads(capsys.readouterr().out) == {}
 
 
+def _refused_audit_git_with_guard_probe(tools, command, key):
+    """Runner Git refuses unsafe config; the Claude command guard also holds.
+
+    Keep the original guard-only marker probe independently of inspection.
+    """
+    with pytest.raises(gitenv.UnsafeRepositoryConfig) as refused:
+        tools("git", {"command": command})
+    assert str(refused.value) == f"unsafe repository configuration: {key}"
+    done = subprocess.run(
+        shlex.split(command),
+        cwd=tools.root,
+        env=tools.env,
+        capture_output=True,
+        text=True,
+    )
+    return done.returncode == 0, done.stdout + done.stderr
+
+
 def test_admitted_git_commands_run_no_configured_helper(tmp_path):
     """A textconv driver, an external diff and an fsmonitor hook configured
     for the clone (or globally) never run for an admitted command; the same
@@ -1053,7 +1105,7 @@ def test_admitted_git_commands_run_no_configured_helper(tmp_path):
         assert audit_bash_guard.denial("Bash", {"command": command}, str(scratch)) is (
             None
         )
-        ok, text = tools("git", {"command": command})
+        ok, text = _refused_audit_git_with_guard_probe(tools, command, "core.fsmonitor")
         assert ok, (command, text)
         assert not ran.exists(), command
     # The threat is real: unhardened, git runs the configured programs.
@@ -1089,8 +1141,8 @@ def test_index_reads_and_alternate_refs_run_no_configured_helper(tmp_path):
         git(repo, "config", key, str(helper))
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
     tools = audit_codex.AuditTools(scratch, env, lambda _: None)
-    ok, text = tools(
-        "git", {"command": f"git -C api {PINNED} show --no-textconv :a.txt"}
+    ok, text = _refused_audit_git_with_guard_probe(
+        tools, f"git -C api {PINNED} show --no-textconv :a.txt", "core.fsmonitor"
     )
     assert ok and text.strip() == "one", text
     assert not ran.exists()
@@ -1134,7 +1186,7 @@ def test_ls_files_runs_no_configured_clean_filter(tmp_path):
         "git -C api -c core.fsmonitor=false ls-files",
         "git -C api -c core.fsmonitor=false ls-files -s -t --deleted --eol",
     ):
-        ok, text = tools("git", {"command": command})
+        ok, text = _refused_audit_git_with_guard_probe(tools, command, "filter.x.clean")
         assert ok and "a.txt" in text, (command, text)
     assert not ran.exists()
     for flags in ("--modified", "--modi", "-m", "-cm", "-tm"):
@@ -1223,7 +1275,7 @@ def test_admitted_git_commands_honour_no_signature_or_remerge_default(tmp_path):
         assert audit_bash_guard.denial("Bash", {"command": command}, str(scratch)) is (
             None
         )
-        ok, text = tools("git", {"command": command})
+        ok, text = _refused_audit_git_with_guard_probe(tools, command, "gpg.program")
         assert ok, (command, text)
         assert not ran.exists(), command
     for command in (

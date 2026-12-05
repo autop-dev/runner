@@ -30,6 +30,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.credentials.broker import TokenBroker
 from autop_runner.credentials.env import job_env
@@ -137,6 +138,8 @@ def make_authoring_executor(
                 )
             except gitops.WorktreeBusyError:
                 raise  # another turn of this session holds it: nothing ran
+            except gitenv.UnsafeRepositoryConfig:
+                raise
             except Exception as exc:  # noqa: BLE001 — typed refusal, not a crash
                 note = f"authoring worktree setup failed: {type(exc).__name__}"
                 return Outcome("failed", {"note": note}, retryable=True)

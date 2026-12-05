@@ -1,0 +1,362 @@
+{
+  "cli.py": {
+    "sha256": "68ffe0896a3554ad397131ae3b42382244a8ff62a9ef06c5ea6f23e3ac7240a5",
+    "reason": "Docker runner-status probe and worker delegation; no direct Git launcher."
+  },
+  "config.py": {
+    "sha256": "98c8169d0a9990bbd7a7e9b9a65423cddf17a092906f3439a18fd109271edc44",
+    "reason": "Runner Git: _origin_name inspects and binds its -C checkout."
+  },
+  "credentials/env.py": {
+    "sha256": "d4e3a49413d44e8985ec93db5d831e4409fc04701a1d79094c6e81de461ce0fe",
+    "reason": "Runner --exec-path probe hardened; generated Git shims inherit runner binding or exempt agent environment."
+  },
+  "credentials/gh_wrapper.py": {
+    "sha256": "d1bb3e3056753ebae8e608cf14b1d34d4879936c7d0386927a75a3bd686fa2f9",
+    "reason": "GitHub CLI shim; execs gh, never Git."
+  },
+  "credentials/git_wrapper.py": {
+    "sha256": "0fc4b9c6b91bdb42021e49ea57e76783e52b8336c8ca04f57d3d4ae5d5840e42",
+    "reason": "Mixed-account Git shim: all subprocess/exec sites inherit inspected runner environment or exempt agent environment."
+  },
+  "credentials/peer.py": {
+    "sha256": "c1467859bfde96426bc332cf3060c0101f31ab443352f11d1249ab06c8ff1f1b",
+    "reason": "Non-Git process ancestry probe: /bin/ps."
+  },
+  "credentials/refusal_log.py": {
+    "sha256": "3c0426aa187bc41be65048a92d61b2c5d74639ee7cd3f4b78cd4d64506fafaec",
+    "reason": "Non-Git process ancestry probe: /bin/ps."
+  },
+  "executor/address_review.py": {
+    "sha256": "59788aacae46e23a215b6a671678653eb0852670eb086db688f95ea15265b7f2",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/agentprobe.py": {
+    "sha256": "988e7031b974f7981c8dd9aaa72f420ef9a007de69e6de3e8b7879c7de373f6f",
+    "reason": "Provider auth/status processes use configured account isolation; no runner Git command."
+  },
+  "executor/arbitration.py": {
+    "sha256": "69c240de3a40569044793107b314f89a7385fc26b56a3683f342bd3ee3174c3c",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/audit.py": {
+    "sha256": "f97eb6a18578ecfd2e4567d75de4a9d52ee2ad3558cee958985cbea55b686ed2",
+    "reason": "Runner Git delegates to prepare._subprocess_run and gitops; providers use agent runtime."
+  },
+  "executor/audit_codex.py": {
+    "sha256": "97265d21c51a035ef50803e60dc3e1b31c56d820eb3fec893aa0087743d6e632",
+    "reason": "Runner dynamic Git tool: guard, resolve -C, inspect/bind before self.run; grep remains non-Git."
+  },
+  "executor/authoring.py": {
+    "sha256": "b28e1efed7580992a1a759316d0602cf20bdb2dd7be31d447b4d19649b16bbb7",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/ci_verdict.py": {
+    "sha256": "605baf36510e1c44c76bbfa34f4cda7c8de171d6fa7a1011300f57db19febd6a",
+    "reason": "Runner Git: tracked inspects/binds before ls-files."
+  },
+  "executor/comment_interpret.py": {
+    "sha256": "367cd3ae872be8ac651c732621af5795e2582fb0fa5b775a36ebeb8c92d5cbb0",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/credential_check.py": {
+    "sha256": "5e9df22e8c31d8d9fb237255427048b00052dac967caf7f1e803308d4a236ea9",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/diagnostics.py": {
+    "sha256": "10f9b96ba9a15572571a6c5d094c02551becda997bd894808e31bafebf253c81",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/epic.py": {
+    "sha256": "391ea1823b71b2d114a7639877975168aee59ce77806e04e74b84892f2233d31",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/external.py": {
+    "sha256": "f04da3d710c03ca65020a94956cbe545799e9534b5de0b5e624723024b7a98a4",
+    "reason": "Generated Git/gh guards are agent-only; provider invocation delegates to runtime."
+  },
+  "executor/fixes.py": {
+    "sha256": "804073dbf001e76f3cff2846ed4b9c6f87bc71cf3112c059c657db702226055e",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/gatedecl.py": {
+    "sha256": "0e555c8a7c8df1a323f4c1396bd1ddb3c4be52e854394162b520123315037dca",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/gitops.py": {
+    "sha256": "9cbda06e13b65b1205e7da14e564d390df4e78c99a5efb12fa172b8cb59280f9",
+    "reason": "Runner Git: inspect/bind effective cwd including -C; refuse unsupported global options."
+  },
+  "executor/human_followups.py": {
+    "sha256": "a78783d548cf09d851669c5b5ba58f1b726a0ea92e581062b2980c864227a398",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/implement.py": {
+    "sha256": "046173ec64202110da2d53760db92b3dc8f5dcea1cedacc180cfef4522744aec",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/implement_credential_recovery.py": {
+    "sha256": "a392d6e00e613c0c04fd0c0b3fe29c217d2fa3e07f85b410bba41c172ae6a4dd",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/implement_pre_review.py": {
+    "sha256": "d24a6799509b8a49ba69e3194e0bd6f2298fabf087950f58d23c64ebeccad384",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/implement_publish.py": {
+    "sha256": "73de1870fa44a728ba433ae1ad77d6d7da988160bf58aa9a528b7aa640211ba9",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/implement_recovery.py": {
+    "sha256": "e0da1cddfad8278c645cec8922d91f35e3fabd59e1ccf76f43674a684168e350",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/implement_reuse.py": {
+    "sha256": "94a1ab12151e4acde31ad86f6b4de29d49c4d84beb3a8d99559ef1566606875a",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/implementation_hold.py": {
+    "sha256": "36dc51daba69f9e0de67c31f6b875117a1697113b36fcb71c24d130153316719",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/issue_comment.py": {
+    "sha256": "f861d55968d87edadec4f31f94b70548a3cf46886cf3bfe374a0c4095ac69969",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/issue_mention.py": {
+    "sha256": "aefdc4d43f656f49ffd37c862df1e58fb149027e43ad63156dd176cf91b14bda",
+    "reason": "Existing command-wrapper caller; Git delegates to inspected gitops and provider commands to agent runtime."
+  },
+  "executor/phase_watchdog.py": {
+    "sha256": "c552ad6fa5e2546f963aee4512cf0f97562836f5f68a44a19d3c1afc88ab89cd",
+    "reason": "Non-Git process-list probes and process control."
+  },
+  "executor/pre_review.py": {
+    "sha256": "7d784d17b988a05107fd82e73d5807b1b1a052c0c7f32326f49fab40ba4628b7",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/pre_review_outcome.py": {
+    "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/prepare.py": {
+    "sha256": "5081357be68fefda409cafa27e7d3158e47b6d705debd2ea021e876340a422a2",
+    "reason": "Runner Git callback: harden fresh clone; inspect/bind all existing-checkout commands."
+  },
+  "executor/prompts.py": {
+    "sha256": "b21ef58164ad8506d962ecc5a3c9995661807ae063cdbeee73eb9c4f8dd791c4",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/provider_auth.py": {
+    "sha256": "bcb9bce6aa52bfb2d8a313aced5fe81c7caceb22593c123dc518cff281a501d4",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/publication.py": {
+    "sha256": "75d99c920c77174ec60f7040b71b68e991e484710a78be36cb3321ef8118cdd7",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/publication_push.py": {
+    "sha256": "a54e52ff968551b1b818b672050479dd417b7e214fb45a0eb6c237bda8fb8010",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/push_scope.py": {
+    "sha256": "12e691b6e8dc7570a569725908fce6fea61ee09b06a2e6755c667b5e0cd94641",
+    "reason": "Agent-only external Git guard URL probes; spec exempts agent Git."
+  },
+  "executor/read_repos.py": {
+    "sha256": "d5f449457a71d236c686602ebc9c28434c3c9e7b122bc7764b167542edcaf39f",
+    "reason": "Runner Git callback: _run inspects/binds; injected callbacks are test seams."
+  },
+  "executor/reap.py": {
+    "sha256": "0d5fe8b11dcec40ddfce94b2880f58b29927904afb707bef9db29476b83fac03",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/reap_inspect.py": {
+    "sha256": "e2895e4712a25e403bd33d39e507950cabecb0ac9724d7d74da515ac4685b014",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/remote_proof.py": {
+    "sha256": "489497e94f869cc726cc52411d222d6586e100982acae87c2db82d892ae4bf4e",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/retro_codex.py": {
+    "sha256": "d7f1d3d9eda5c9d1f05488dfc075f0de5e2a0c645e3dcec2040c08b952d7e85c",
+    "reason": "Provider analyst app-server/version launch; audit Git callbacks execute separately via hardened AuditTools."
+  },
+  "executor/review.py": {
+    "sha256": "8fd9b8335f1a6a86b2869d140260405409bc76b99c7c784d6ff4d77fdc22e3ed",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/review_checkout.py": {
+    "sha256": "cf599db1fe51d62fda61a46e9f2638d2941d0239cab540607c5d8cc2ad0b96ef",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/review_completion.py": {
+    "sha256": "6ac97fe3f6d6c3e7a64aa0d85796d354cdda4b5582e8000f530d70537ccdfa18",
+    "reason": "Existing command-wrapper caller; Git delegates to inspected gitops and provider commands to agent runtime."
+  },
+  "executor/review_diff.py": {
+    "sha256": "a594c8405e6aca09ed1a27b8d2332b20dcef987a5648e448cd22ab26d61365b9",
+    "reason": "Existing command-wrapper caller; Git delegates to inspected gitops and provider commands to agent runtime."
+  },
+  "executor/review_preflight.py": {
+    "sha256": "065d9809808c53cc3c8a25701cd4400b9afcc2cb551d751856089a552fd0896b",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/review_runtime.py": {
+    "sha256": "20469a80fa10f875010bfed57fee305371810d172192655e568c61529bbc09bd",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/review_worktree.py": {
+    "sha256": "e30a13c5437841d7e8ddc09bed61b179d3fb06c63d7910b9862eba6c47839c51",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/runtime.py": {
+    "sha256": "b9c52303cc9761a5a7cc83bfc59665dba3c2faeaa7bcd79fea17f8d214614cc4",
+    "reason": "Provider/agent execution uses account isolation; runner checkout inspection occurs after agent exit."
+  },
+  "executor/runtime_prep.py": {
+    "sha256": "f61eb4d2eba134aed71648649a109e19a864fdb0116954240184877e1c767345",
+    "reason": "Agent session launcher and generated agent tool wrappers; caller supplies account isolation."
+  },
+  "executor/setup.py": {
+    "sha256": "644d9b53f9bd184c6e55151c0b6253faf7edbc5fbede8635f09a5231cd3ef9b1",
+    "reason": "Runner Git delegates to gitops; agent-authored verification shell uses registered agent session and account."
+  },
+  "executor/setup_turn.py": {
+    "sha256": "9274a1c182017345d6ab38831113acf0c07073c30e7cf1181021d6920930f7ba",
+    "reason": "Setup plan command parser; no subprocess launch. Conservative command-wrapper name match."
+  },
+  "executor/suggestion.py": {
+    "sha256": "3be5a78ef109a071f558f59fa36345d02a3b936bc4742e23cecfa09c72903a7b",
+    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/toolchain.py": {
+    "sha256": "b5e2141733bd4ea4bf9dbe6b65ce364bf41a7c606f9b3e34e8f5d5c23c456f8c",
+    "reason": "Trusted mise version/installation commands in isolated toolchain configuration; no job-checkout Git launcher."
+  },
+  "gitenv.py": {
+    "sha256": "aaa1335317bce78cb0db2cb16e945adbec121ca406d5f3b24708a7118b8c16ea",
+    "reason": "Runner Git bootstrap: explicit-file no-includes config reader; submodule index read inherits inspected binding."
+  },
+  "hooks/pre_pr_review_guard.sh": {
+    "sha256": "9599a6c5da38ad04938eb6cd69ef91b5ca60e973b4aa89bc87eeaa26ebd4fb8f",
+    "reason": "Agent hook parses commands in embedded Python; does not launch Git."
+  },
+  "hooks/publish_guard.sh": {
+    "sha256": "0f0a6e1056a3de94771cb896572a677a3e77fb640326063dd502c923a4db057b",
+    "reason": "Agent Stop hook Git reads/snapshots; explicit spec 095 agent-Git exemption."
+  },
+  "isolation.py": {
+    "sha256": "410699779ab97f9e318f1626e41f886eb445d9f5c0694cb6d4aedffc30892a9b",
+    "reason": "Non-Git agent-account signal helper."
+  },
+  "issues.py": {
+    "sha256": "c246b00b4456491768e81e96d20d50498ebfdf914cc4c2443294b0ec49fd9584",
+    "reason": "Human gh issue API commands, no Git launcher."
+  },
+  "load.py": {
+    "sha256": "010ef613b52d8f0edb7e79c48a8c9a38ae939c669849296d58bff0d90f3fb356",
+    "reason": "Non-Git host load/Docker probes."
+  },
+  "mobile/devices.py": {
+    "sha256": "a8bb934f3eb4b17d189987fe08ecf53779252108b15dd4a5353ed75d744ace42",
+    "reason": "Trusted device/emulator tools; no runner Git command."
+  },
+  "mobile/flutter_sdk.py": {
+    "sha256": "8e8d48c87737230923e7fa223839ec101e0033b24e6a5152fb6c8db7a75bb7df",
+    "reason": "Runner HTTPS clone hardened; inspect SDK before trusted Flutter bootstrap which inherits hardening."
+  },
+  "mobile/probe.py": {
+    "sha256": "ec53b4d53cb1b8c2267daa9662806dfad5c2178c19f9d4c33869468e52c765cb",
+    "reason": "Trusted SDK/version probes; no runner Git command."
+  },
+  "setup/agentauth.py": {
+    "sha256": "b4102a9a5c70a54c41088efcedce80060fdf2feaa026b16b24249df2b26e65c6",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/agentenv.py": {
+    "sha256": "a86aacd9f50f698c7af7f59a258c353844c21ae4e03805145f634c3434d9220e",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/colima.py": {
+    "sha256": "775ef795472183fe883f67c99ee4d12c4e2e832b47b11abc0e3e820b996b9cf1",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/container.py": {
+    "sha256": "a352c4de7c51e043ff2791b06ca1e64496d1b276ab0a629bab5a584a6e996028",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/engine.py": {
+    "sha256": "108bd610abe3ae74b7e530cf767b20267a0e6b2be260c3326fcd283f11b2f021",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/engine_install.py": {
+    "sha256": "545e27652bcb842d11d9f8daec31b54eedc6db6da079d6cd2d69da227e5f4160",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/helper.py": {
+    "sha256": "2525e3b282872e0268bcfa95fcaaf0f5524ea712ec87953800bffd6e77d5ed61",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/hygiene.py": {
+    "sha256": "8bdc0aa986a28d0c6afb9145dfdc3097c413c01346d52130aee355aaee0985ad",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/isolation_migrate.py": {
+    "sha256": "682078c0a2924b50627c2c6e68346ba7f268ee107fc75d9a1261a9998e98e394",
+    "reason": "One-off root Docker ownership/config migration, outside runner-account jobs; see documented scope exception."
+  },
+  "setup/mobile.py": {
+    "sha256": "6ac30f411f98536ffb4039c9e192cbf126b54f9ab999191b700c44f2eefee747",
+    "reason": "Display-only Git clone plan; execution delegates to hardened flutter_sdk.ensure; other commands install SDKs."
+  },
+  "setup/preflight.py": {
+    "sha256": "3e1a66c7c5391fe6f3c74a2a5488061ae85f4c18a8045ae79875e7e95593e6e6",
+    "reason": "Non-Git Docker/engine probes; Git availability uses shutil.which only."
+  },
+  "setup/selfupdate.py": {
+    "sha256": "435ed9ef395555872d4de9fbeb370623d4651a582e63c743d5f4b8fb6ddd2ef3",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/service.py": {
+    "sha256": "8b50519b8a414672fcc48bce04f687ab728fd1c0cbf3fd77423a86c5a1143b38",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "setup/templates/autop-runner.service.tmpl": {
+    "sha256": "a0a3722184543205f224233d6f052f6abd0b1da1e915f1481c67bb0a34b82214",
+    "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
+  },
+  "setup/templates/compose.yml.tmpl": {
+    "sha256": "0d675d1d1c95ef756fdd57594c105fb639a3b18f139b43d33d997c85c3c820b5",
+    "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
+  },
+  "setup/templates/dev.autop.runner.plist.tmpl": {
+    "sha256": "86c35280acd68c75ae3b239c9d6c95f25564ee2fc403ba89139dd0f96b653df1",
+    "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
+  },
+  "setup/wizard.py": {
+    "sha256": "03867443e5d0a72f7942d756f23382ee0643715085192a57afde72a7af38ac6d",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+  },
+  "skills.py": {
+    "sha256": "dbe418c14371b0eef9418404c13ddf14ae7987d71028a78bb7b1abacaab275d0",
+    "reason": "Runner Git: inspect/bind -C checkout; harden initial HTTPS clone with no existing checkout."
+  },
+  "tools/audit_bash_guard.py": {
+    "sha256": "9a83d501d66c0a894237cae6bda4bb5e56c2aaab306d9daf433270ce69af0bcc",
+    "reason": "Pure command admission/parser; exact per-subcommand option and value allowlists refuse unknown flags, abbreviations, bundles and child traversal before audit Git; no subprocess launch."
+  },
+  "tools/dependency_guard.py": {
+    "sha256": "ae3582c69933bb01a108f2922c4180c1c51e0a4fff9d1e4efecd96f1dc7b21e6",
+    "reason": "Agent-shell install/passthrough wrapper, inherits agent account; exempt agent execution."
+  },
+  "tools/tool_output.py": {
+    "sha256": "de44e53c24434809900a8269cd202831162df3c456f712807bf07554831feaef",
+    "reason": "Agent-shell output wrapper, arbitrary argv including exempt agent Git."
+  },
+  "worker.py": {
+    "sha256": "1151c5f0899e906ffdfbe854cc54d347f5f6a425b3f1e96c2a877cf36e03ea5c",
+    "reason": "Worker run methods and executor delegation; no direct process/Git launcher."
+  }
+}

@@ -52,6 +52,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.credentials.broker import TokenBroker
 from autop_runner.credentials.env import job_env
@@ -199,6 +200,8 @@ class Reaper:
             self.report.scanned += 1
             try:
                 self._reap(wt)
+            except gitenv.UnsafeRepositoryConfig:
+                raise
             except Exception as exc:  # one tree's surprise never ends the pass
                 log.exception("reap: %s failed", wt.path.name)
                 self._keep(wt, f"error: {type(exc).__name__}")

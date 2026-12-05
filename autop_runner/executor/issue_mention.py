@@ -42,6 +42,7 @@ import pathlib
 import re
 from collections.abc import Mapping
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import (
     credential_check,
@@ -236,6 +237,8 @@ def make_issue_mention_executor(
                 wt = gitops.prepare_worktree(repo_dir, branch, create=True, env=genv)
             except gitops.WorktreeBusyError:
                 raise  # `busy_is_abandon`: local contention, hand it back
+            except gitenv.UnsafeRepositoryConfig:
+                raise
             except Exception as exc:  # noqa: BLE001 — typed refusal, not a crash
                 detail = publication.bounded_diagnostic(f"{type(exc).__name__}: {exc}")
                 return Outcome(
@@ -395,6 +398,8 @@ def _run(
                 preserved = gitops.preserve_unpublished_work(
                     repo, issue, branch, wt, env=genv, timeout_seconds=60
                 )
+        except gitenv.UnsafeRepositoryConfig:
+            raise
         except Exception as exc:  # noqa: BLE001 — report, never crash the report
             log.warning("preserve failed: %s", publication.bounded_diagnostic(str(exc)))
     return report_run(

@@ -1719,3 +1719,467 @@ or replace runner-owned `bin` and `git-core` directories. Rejected: relying
 on the shim directories' `0750` modes beneath a group-writable parent,
 because replacement permission is controlled by that parent. Shared-account
 modes remain unchanged.
+
+### 2026-12-05 — R055: trusted Git configuration stays outside state mounts
+
+For spec 095 US4 / FR-010, replace the plan's state-directory global Git
+config with a fresh runner-owned 0700 directory under verified root-owned
+`/tmp`, containing a 0600 config. Ignore `TMPDIR` and verify ownership, type
+and permissions before using the file. The documented Docker Desktop state
+bind mount does not enforce the account boundary, so tightening permissions
+on that mount is insufficient. Trust the configured repository root and its
+descendants for mounted clones and sibling worktrees, without a global `*`
+ownership exception. Refuse `remote.*.uploadpack` and `receivepack` as
+executable transport overrides under constitution II, alongside FR-012's
+listed executable keys. These are runner-side changes; agent Git semantics
+and the wire protocol are unchanged.
+
+### 2026-12-05 — R056: repository refusals survive executor fallbacks
+
+Spec 095 US4 S15 requires a terminal refusal naming the unsafe key, including
+when setup inspects a secondary clone. Propagate `UnsafeRepositoryConfig`
+through worktree preparation, credential preflight, review, recovery,
+preservation, reaping and cleanup to the worker's fixed refusal outcome.
+Generic fallback handlers retain their existing behavior for other failures.
+A refusal from a live agent's publication callback stops and reaps the child
+and returns the existing unsafe-repository run outcome with the detected key,
+including when the callback inspected a different checkout. Rejected:
+reporting a retryable setup/runtime failure, silently failing open, or only
+logging the key, because none fulfills the job outcome contract. No wire
+fields, protocol range, provider credential handling or agent Git settings
+change.
+
+### 2026-12-05 — R057: comments end before Git continuations; setup scrubs re-exec tokens
+
+For spec 095 FR-012, strip unquoted Git config comments before joining
+continuations, preserving quoted comment characters and escaped quotes.
+A comment's trailing backslash must never hide the next executable key.
+For FR-013, setup discards the self-update credential's environment copy at
+entry, before installer detection or preflight. Its existing credential file
+remains the enrollment record, and the CLI has already captured an enrollment
+token in `Answers`. Rejected: treating an ambient runner token as evidence of
+enrollment, or waiting for the later file-only enrollment check to scrub it,
+because those respectively bypass setup's artifact contract or leak the token
+to Docker children.
+
+### 2026-12-05 — R058: config inspection follows Git line and subsection rules
+
+For spec 095 US4 S15 / FR-012 and constitution II, preserve physical newlines
+when decoding repository config and split only on LF, normalizing CRLF as
+Git does. Bare CR, vertical tab and Unicode separators cannot introduce a
+section boundary. Decode subsection escapes by removing the backslash and
+preserving the following character literally, including trailing whitespace;
+value escape decoding remains separate. This matches Git's `get_next_char`
+and `get_extended_base_var` rules. Rejected: Python's universal newlines,
+`splitlines()` and value decoding for subsection names, because each can
+conceal an executable key or an external transport from pre-Git inspection.
+
+### 2026-12-05 — R059: Git reads repository configuration for inspection
+
+Follow spec 095 plan §4 and the instruction on runner PR #2, comment
+7426924490: replace the handwritten config parser with Git's own reader.
+List each existing common/local and worktree config with explicit `--file`,
+`--no-includes`, `--null` and `--list`, under `runner_git_env`, from the
+runner-private config directory outside the checkout. Capture bytes so value
+newlines remain intact; split only Git's NUL record and first LF key/value
+delimiters. Keep the unsafe-key policy and exact standard LFS allowance.
+Unlistable files, timeouts, invalid output and decode failures refuse with
+the fixed inspection-failed reason, without exposing Git's error output.
+
+This supersedes the parser implementations recorded in R057/R058, retaining
+their comment, physical-newline and subsection-escape refusal regressions
+against the Git reader. S15's no-Git assertion now excludes only this hardened
+read-only listing; the requested repository command must never start after
+a refusal. Existing offline Git fixtures exercise actual parsing, as required
+by this review; subprocess fakes cover the command/environment contract,
+listing failures and executor refusal propagation. No network or provider
+CLI is involved. Rejected: continuing to duplicate Git's syntax in Python,
+or using implicit config scopes that could follow untrusted includes.
+
+### 2026-12-05 — R060: inspect exact metadata paths; keep manual credentials off mounts
+
+For spec 095 FR-012, metadata pointers trim only trailing CR/LF, matching
+Git's `read_gitfile_raw` and `get_common_dir_noenv` in
+[setup.c](https://github.com/git/git/blob/master/setup.c). The exact `gitdir: `
+prefix is required; spaces and tabs in either pointer remain path characters.
+Refuse paths without a `.git` marker as unsupported rather than letting Git
+discover an uninspected ancestor or bare repository. Missing config files
+inside supported metadata remain allowed as the spec requires. Rejected:
+whitespace normalization or treating absent metadata as safe. Runtime sessions
+remember whether their cwd was a checkout before the agent starts, so removing
+its marker still refuses. Analyst/setup sessions that start in non-repository
+scratch keep their existing outcomes; a newly created checkout is inspected,
+and any subsequent runner Git command still requires strict inspection.
+Existing flow integration tests and a scratch-versus-Git regression cover
+this distinction.
+
+For FR-015, manual enrollment runs on the host and accepts `--runner-env-file`
+to use setup's private environment-file writer. Both the JSON credential and
+Docker env file live in `runner-host/`, outside bind mounts; checked-in Compose
+requires the latter after the agent env file. The manual installation guide
+includes setup's migration path for existing mounted credentials. Rejected:
+container enrollment into mounted state, because Docker Desktop's bind mounts
+do not enforce the distinct accounts' file permissions. Regression coverage
+checks enrollment, file modes, Compose wiring and runtime token consumption
+with fake plane calls; no live enrollment or account switch is performed.
+
+### 2026-12-05 — R061: require discoverable metadata and contain runner Git to its checkout
+
+For spec 095 US4 / FR-012, accepting inspected config also requires the
+metadata signatures used by Git's `is_git_directory` / `validate_headref`:
+searchable common `objects` and `refs` directories and a valid worktree HEAD.
+Read HEAD as bounded bytes; accept symbolic refs, detached object ids and
+legacy refs/ symlinks. Invalid or empty metadata refuses before the requested
+repository command, including a decoy `.git` inside a bare repository or
+below an ancestor checkout. Missing config remains allowed in valid metadata.
+Rejected: treating a directory's existence as sufficient, because Git can
+skip it and discover configuration that was never inspected. See
+[Git discovery](https://github.com/git/git/blob/master/setup.c).
+
+Runner command-scope config disables `submodule.recurse`,
+`fetch.recurseSubmodules` and `push.recurseSubmodules`; parent inspection
+cannot vouch for populated submodules. Git fetch's recursion-off state skips
+the submodule fetch phase, including per-submodule settings and multi-remote
+fetches. Rejected: recursively inspecting every submodule, which would expand
+the runner's checkout scope and require traversing another mutable graph.
+See [Git fetch](https://git-scm.com/docs/git-fetch).
+
+Refuse `gpg.ssh.defaultKeyCommand` in both local and worktree config under
+constitution II / US4's execution boundary, just like the existing signing
+program overrides. It executes when SSH signing has no explicit signing key.
+See [Git signing configuration](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gpgsshdefaultKeyCommand).
+The new offline Git regressions use disposable repositories and marker
+programs, cover invalid discovery signatures and valid missing-config layouts,
+and prove recursive fetch and SSH key lookup cannot execute through runner
+entry points. Existing synthetic checkout fixtures now carry valid discovery
+signatures; they still stub repository commands. No network or provider CLI
+is used by these regressions, following R059's real-Git testing exception.
+
+### 2026-12-05 — R062: bind runner Git to inspected metadata and disable signing
+
+For spec 095 US4 / FR-010–FR-012 and PR #2 comment 7429513263, append
+`commit.gpgSign=false`, `tag.gpgSign=false` and
+`tag.forceSignAnnotated=false` at command scope alongside R061's recursion
+overrides (`submodule.recurse`, `fetch.recurseSubmodules`,
+`push.recurseSubmodules`). Runner preservation and publication do not need
+signing or recursive submodule operations. Retain executable-key inspection,
+including `gpg.ssh.defaultKeyCommand`, but do not depend on its completeness
+to disable these features. Ordinary agent Git retains its configuration.
+
+Repository inspection now returns the canonical common and worktree Git
+directories it inspected. `runner_repository_env` binds the subsequent
+runner command to those exact directories and the requested checkout with
+absolute `GIT_COMMON_DIR`, `GIT_DIR` and `GIT_WORK_TREE`. Invalid layouts
+still receive the fixed inspection refusal. Explicit locations also prevent
+Git from falling back to bare/ancestor discovery if a discovery signature
+check misses a case; changed pointer files cannot select another repository,
+and `core.worktree` cannot redirect the command. These command environments
+are neither cached nor passed through the scrub again. Apply this at the
+Git subprocess boundaries for job Git, prepare, read repositories, discovery,
+verdict inspection and skills; repository-free clone commands keep their
+hardened unbound environment.
+
+Rejected: resolving `.git` again after checking, trusting only handwritten
+discovery-signature checks, or adding signing keys to the denylist one at a
+time. This pins repository selection, not an immutable filesystem snapshot;
+it does not claim to lock every config file against concurrent writes.
+Offline regressions retain all three R061 findings and cover signing despite
+bypassed inspection, changed gitdir/commondir/symlink pointers, work-tree
+config redirection, linked-worktree lifecycle, each runner entry point and
+the unchanged agent environment. No network or provider CLI is involved.
+
+### 2026-12-05 — R063: refuse helper overrides, LFS programs and populated status submodules
+
+For spec 095 US4 / FR-012 and PR #2 review 6199942897, reject every
+`remote.*.vcs` override: it selects a helper executable, including relative
+paths, and is not needed for the runner's ordinary Git remotes. Reject
+`lfs.extension.*.clean`, `lfs.extension.*.smudge`,
+`lfs.customtransfer.*.path` and `lfs.standalonetransferagent` in local and
+worktree config. Standard `filter.lfs.*` entries remain allowed (S16);
+their exception does not extend to checkout-selected extension or transfer
+programs. See [Git helper selection](https://git-scm.com/docs/git-config#Documentation/git-config.txt-remotenamevcs)
+and [Git LFS configuration](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-config.adoc).
+
+Before runner status calls, enumerate gitlinks with `git ls-files --stage -z`
+using the already inspected, bound parent environment. This index-only read
+does not enter children or run content filters. Refuse any gitlink whose
+directory is populated (or a symlink) with the fixed unsafe-configuration
+reason `populated submodule`; a failed index inspection also refuses. Cover
+job Git, prepare/read-repository wrappers and skill-install status. Do not rely on `.gitmodules`, which
+can be removed while the index still contains gitlinks. Unpopulated gitlinks
+and ordinary parent dirty detection continue to work.
+
+This deliberately refuses even clean populated submodules until recursive
+inspection can bind every child Git would enter. Rejected: changing status
+to ignore submodules, which would hide dirty work before reuse or cleanup;
+R061's recursion defaults do not override explicit status inspection. See
+[Git status semantics](https://git-scm.com/docs/git-status#Documentation/git-status.txt---ignore-submoduleswhen).
+Offline regressions demonstrate helper and child-filter markers before the
+fix boundary and their absence through runner entry points, test LFS refusal
+before Git starts without depending on an installed LFS binary, and retain
+dirty-worktree and standard-LFS coverage. No agent environment, protocol or
+deployment change; no core flow is ported by this revision.
+
+### 2026-12-05 — R064: refuse checkout-configured alternate-ref commands
+
+For spec 095 US4 / constitution II and PR #2 review 6202740365, refuse
+`core.alternateRefsCommand` in local and worktree configuration. Fetch can
+execute this command when an object alternate is present, even with all
+runner command-scope hardening overrides. Use the existing refusal before
+repository commands, reporting only the key. Rejected: relying on the
+environment overrides alone, which do not disable alternate-ref commands.
+See [Git alternate-ref configuration](https://git-scm.com/docs/git-config#Documentation/git-config.txt-corealternateRefsCommand).
+
+Offline fetch and dry-run fetch regressions cover both config files: the
+marker executes without inspection, then the runner refuses before fetch
+starts and leaves the marker absent. No core flow is ported by this revision.
+
+### 2026-12-05 — R065: refuse configured hooks and local transports; keep submodule diffs short
+
+For spec 095 US4 / constitution II / FR-010 and PR #2 review 6203015973,
+refuse `hook.*.command` and `gc.recentObjectsHook` in local and worktree
+config before runner repository commands. Configured hooks do not depend on
+`core.hooksPath`, and fetch's automatic maintenance can execute the recent
+objects hook while collecting unreachable objects. Refusals name only the
+key. See [Git hook configuration](https://git-scm.com/docs/git-config#Documentation/git-config.txt-hookfriendly-namecommand)
+and [recent-object hooks](https://git-scm.com/docs/git-config#Documentation/git-config.txt-gcrecentObjectsHook).
+
+Set `protocol.file.allow=never` at runner command scope. Git refuses local
+paths and file URLs after remote/push-URL selection and URL rewriting, and
+also refuses explicit local command destinations. Its local transport
+launcher otherwise drops command-scope config before executing receive-pack,
+allowing destination hooks to run as the runner. Rejected: inspecting every
+local destination and its mutable hooks/config; runner publication targets
+network remotes. This intentionally disallows runner-local clone/fetch/push,
+including local skill sources; ordinary agent Git remains unchanged.
+See [Git transport launcher](https://github.com/git/git/blob/v2.47.3/connect.c#L1373).
+
+Set `diff.submodule=short` at runner command scope. An inline submodule diff
+starts child Git without the parent's `--no-ext-diff --no-textconv` flags.
+The child can survive in an ignored directory after its gitlink is deleted,
+so the current-index status guard is insufficient. Short diffs retain the
+gitlink change and object ids without entering the child. Rejected: expanding
+status's index inspection into traversal of every historical child checkout.
+See [Git submodule diff](https://github.com/git/git/blob/master/submodule.c#L632).
+
+Offline marker tests cover both config scopes, pre-commit/post-checkout
+configured hooks, fetch-triggered collection, local push transports including
+rewrites, and deleted gitlinks with external/textconv child programs. Older
+Git versions without configured hooks still test unconditional key refusal.
+Existing local Git fixtures testing flows, skills, recursion and metadata
+binding explicitly opt into disposable local transports only in those tests.
+Their protocol whitelist survives credential-shim children and excludes
+network transports; new transport regressions exercise the unmodified
+runner policy. No network,
+provider CLI, agent-environment or protocol change. No core flow is ported.
+
+### 2026-12-05 — R066: allowlist runner repository config and network transports
+
+For spec 095 US4 / FR-010–FR-012 and PR #2 comment 7438042631, supersede
+R065's incremental refused-key list with an explicit allowlist. FR-012 is a
+minimum; unknown keys, including unknown variables in otherwise accepted
+sections, refuse with only the key and never its value. Continue using Git's
+explicit-file, no-includes, NUL-delimited reader for both local and worktree
+config. Subsection names may contain dots; only their final variable is
+matched. Exact standard LFS filter values remain the sole executable-config
+exception. All aliases, includes, URL rewrites and protocol settings refuse.
+
+Accepted keys (case insensitive, as in the previous inspection):
+
+- Repository layout and inert core preferences: `core.repositoryformatversion`,
+  `core.filemode`, `core.bare`, `core.logallrefupdates`, `core.ignorecase`,
+  `core.precomposeunicode`, `core.symlinks`, `core.worktree`,
+  `core.sharedrepository`, `core.autocrlf`, `core.eol`, `core.safecrlf`,
+  `core.quotepath`, `core.whitespace`, `core.abbrev`, `core.compression`,
+  `core.bigfilethreshold`, `core.untrackedcache`, `core.sparsecheckout`,
+  `core.sparsecheckoutcone`, `core.description`; `extensions.worktreeconfig`,
+  `extensions.objectformat`, `extensions.refstorage`, `extensions.partialclone`.
+- Identity and branch preferences: `user.name`, `user.email`, `user.useconfigonly`,
+  `user.signingkey`, `init.defaultbranch`, `branch.autosetupmerge`,
+  `branch.autosetuprebase`, `branch.sort`; `branch.<name>.{remote,merge,pushremote,
+  rebase,description}`.
+- Remotes: `remote.<name>.{url,pushurl,fetch,push,mirror,tagopt,prune,prunetags,
+  promisor,partialclonefilter}`. Helper-form URL values (`<helper>::...`) refuse,
+  including helper names that match an allowed protocol. URL values otherwise
+  pass inspection; Git enforces transport policy when connecting.
+- Fetch/pull/push: `remote.pushdefault`, `fetch.prune`, `fetch.prunetags`, `fetch.recursesubmodules`,
+  `pull.rebase`, `pull.ff`, `push.default`, `push.autosetupremote`,
+  `push.recursesubmodules`.
+- Signing and cleanup preferences: `commit.gpgsign`, `commit.cleanup`,
+  `tag.gpgsign`, `tag.forcesignannotated`, `gpg.format`. Runner command-scope
+  overrides keep signing disabled regardless of these values.
+- Diff/status/color: `diff.submodule`, `diff.ignoresubmodules`, `diff.algorithm`,
+  `diff.renames`, `diff.renamelimit`, `diff.context`, `diff.mnemonicprefix`,
+  `diff.noprefix`, `diff.colormoved`, `status.showuntrackedfiles`, `status.branch`,
+  `status.short`, `status.relativepaths`, `color.ui`, `color.diff`, `color.status`,
+  `color.branch`.
+- Submodules: `submodule.recurse`, `submodule.active`,
+  `submodule.<name>.{url,active,fetchrecursesubmodules,ignore}`. Recursion remains
+  disabled at command scope; populated submodules still refuse before status.
+- Maintenance preferences: `gc.auto`, `gc.autopacklimit`, `gc.autodetach`,
+  `gc.cruftpacks`, `maintenance.auto`, `maintenance.autodetach`,
+  `maintenance.strategy`, `maintenance.gc.enabled`. Automatic maintenance is
+  disabled at command scope, including older auto-gc paths.
+- LFS: `lfs.repositoryformatversion`; `filter.lfs.clean=git-lfs clean -- %f`,
+  `filter.lfs.smudge=git-lfs smudge -- %f`,
+  `filter.lfs.process=git-lfs filter-process`, `filter.lfs.required=true`.
+
+Set `GIT_ALLOW_PROTOCOL=https:ssh` in every runner Git environment, replacing
+inherited values. Git enforces this after URL rewriting and for explicit
+command destinations. No production local-transport exception is needed;
+tests of unrelated behavior retain their test-only offline environment patch.
+Transport regressions use the unchanged production rule. See
+[Git's protocol allowlist](https://git-scm.com/docs/git#Documentation/git.txt-GITALLOWPROTOCOL).
+
+Keep `diff.submodule=short` and add `diff.ignoreSubmodules=dirty` at command
+scope: ignore child worktree dirt without hiding committed/staged gitlink
+changes. This also covers retained, ignored child checkouts after the gitlink
+has been removed from the index. Status's explicit inspection and refusal
+remain intact. See [Git diff submodule settings](https://git-scm.com/docs/git-config#Documentation/git-config.txt-diffignoreSubmodules).
+
+Set `maintenance.auto=false` and `gc.auto=0` at command scope so runner fetch
+cannot launch automatic collection even when inspection is bypassed. The
+existing recent-objects-hook regression now proves both pre-command refusal
+and maintenance suppression before re-enabling collection for its positive
+marker probe. See [Git automatic maintenance](https://git-scm.com/docs/git-config#Documentation/git-config.txt-maintenanceauto).
+
+Rejected: adding individual executable keys as reviews discover them, a
+configurable production file-transport exemption for tests, and ignoring all
+submodule changes (which would lose review evidence). Retain every earlier
+regression; add unknown-key/subsection refusal, fresh clone + tracking worktree
+compatibility with/without standard LFS config, explicit forbidden transports,
+helper-form URLs, and dirty-child diff marker tests. LFS compatibility uses
+standard written config without requiring an installed binary or network.
+No core flow is ported, agent configuration changed, or wire protocol changed.
+
+### 2026-12-05 — R067: harden Codex audit dynamic Git reads
+
+For spec 095 US4 / FR-010–FR-012 and PR #2 review 6203692249, route the
+runner-owned Codex audit Git subprocess through `runner_repository_env`.
+After the existing read-only guard admits a command, resolve its optional
+leading `-C` relative to the audit scratch (or use scratch when omitted),
+inspect that checkout, and bind Git to the inspected metadata. Preserve the
+private global configuration, system-config suppression, credential scrub,
+transport policy and all command-scope hardening. Non-Git audit reads and the
+analyst environment remain unchanged.
+
+Let unsafe-repository refusals propagate to the worker's fixed key-only job
+outcome. Rejected: relying only on the command guard's fsmonitor/log overrides
+or inspecting the scratch directory when `-C` selects a different checkout.
+Regression coverage includes relative, absolute, quoted, symlink and omitted
+`-C` paths; ordinary and linked checkouts; local/worktree config refusals;
+missing metadata; and propagation through the Codex tool call to job failure.
+Retain the earlier executable-marker probes for the Claude command guard
+alongside the stricter runner-account refusal assertions. No core flow is
+ported and no protocol or provider credential handling changes.
+
+### 2026-12-05 — R068: inventory and guard every Git launch surface
+
+For spec 095 US4 and PR #2 instruction 7439846544, retain R067's audit-tool
+fix and record all direct Git entry points, callbacks, mixed-account shims,
+agent tools/hooks and generated shell in `docs/runner-git-launches.md`.
+Runner Git uses inspection and binding; fresh clones and the explicit-file
+inspection/exec-path bootstrap use hardened environments without recursive
+checkout inspection. Agent-owned Git retains its spec exemption. The
+one-off root ownership migration is explicitly outside runner-account job
+scope, and is pinned in the inventory rather than silently omitted.
+
+Close the shared `gitops.sh` fallback: omitted cwd must still inspect the
+current checkout; resolve successive `-C` paths before inspection, recognize
+absolute Git executables, and refuse unsupported global options which could
+replace the inspected paths or hardening. Existing executor callers use no
+other global options. Rejecting them is preferable to partially parsing
+Git's global option/config surface.
+
+The inventory also found setup's agent-authored verification shell running
+under the runner account. Start it through the existing registered agent
+session helper with `Isolation.child_kwargs`, and signal/clean up as that
+account. Its own Git is then agent Git, as intended by the spec; shared mode
+retains the existing explicit shared/direct-host semantics. Session admission
+precedes shell execution and the broker forgets the session after cleanup.
+Rejected: trying to recognize/sanitize Git inside arbitrary shell commands,
+or globally hardening agent Git and changing its hooks/configuration.
+
+A closed source inventory pins whole ASTs of process-capable modules and
+shell/template bytes, with a reason per entry. New aliases, injected
+callbacks, exec paths, scripts and changes to existing dynamic wrappers fail
+until reviewed; mutation regressions prove the detector and behavior tests
+cover cwd selection/refusal and shell ownership/cleanup. This conservative
+tripwire intentionally requires review of some non-Git edits. It is not a
+static proof against obfuscated/dynamically loaded code. Rejected: a grep
+for literal subprocess Git argv or a blanket exemption of hook/tool files,
+which would miss the audit-tools class again. No core function is ported,
+protocol changes or agent Git configuration changes are introduced.
+
+### 2026-12-05 — R069: refuse audit inline-submodule overrides
+
+For spec 095 US4 / FR-012 and PR #2 review 6203993569, the shared audit
+command guard refuses `--submodule` and every abbreviation using its existing
+long-option refusal policy. An inline diff overrides `diff.submodule=short`
+and can enter an uninspected child checkout even after its gitlink was deleted;
+the parent's `--no-ext-diff --no-textconv` do not protect child diff programs.
+Reject all explicit submodule-format options, including bare/separate-value
+forms, rather than duplicating Git's option/value parser or recursively
+inspecting children. Ordinary audit patches retain short gitlink evidence.
+
+Marker regressions through `AuditTools` cover `show` and `log -p`, child local
+and worktree config, and external-diff/textconv programs. Positive probes
+demonstrate execution with the override; guarded calls refuse before launch,
+and admitted patches preserve the deleted gitlink's object ID without running
+the marker. Update the reviewed guard fingerprint and launch inventory.
+No core flow is ported and no protocol or provider credential handling changes.
+
+### 2026-12-05 — R070: explicit audit Git option grammars
+
+For instruction 7441022921 on PR #2, spec 095 US4 / FR-012, replace the
+shared Claude/Codex audit guard's option denylist with an explicit allowlist
+per admitted subcommand (`log`, `show`, `ls-files`). The last two reviews
+showed that individual refusals leave other ways to enter uninspected child
+repositories. Unknown options now fail closed with the existing fixed
+`REASON` response, without echoing their values. Git never gets to resolve an
+abbreviation, short-option bundle or newly introduced option. No permitted
+option recurses into submodules, selects another repository, writes a file,
+or enables a configured program. Keep the existing pinned defaults and
+scratch-confined, single leading `-C` grammar. The runner's inspection and
+metadata binding remain unchanged.
+
+The explicit tables in `tools/audit_bash_guard.py` are the supported grammar:
+
+- History flags cover patches, raw/stat/name output, ordinary merge diffs,
+  inert formatting switches and explicit protection-preserving switches.
+  `log` additionally allows reference/history traversal and search flags;
+  `show` does not inherit those log-only flags.
+- Long value options require `--name=value`: numeric max-count, skip, context
+  and abbreviation; diff-filter letters; enumerated date modes; named builtin
+  pretty formats or an explicit inert-placeholder grammar. Unknown format
+  placeholders and configured pretty aliases refuse. Log alone admits
+  author/committer/grep and since/until/after/before text values.
+- Short value options require `-n <count>`, `-U <context>`, `-S <text>` or
+  `-G <pattern>`. Numeric `-<count>`, `-n<count>` and `-U<context>` are explicit
+  single-value forms, not bundles. Values cannot consume a following flag.
+- `ls-files` admits cached/stage/deleted/other/ignored/unmerged/killed
+  listings, status tags, NUL/eol/full-name output, error-unmatch,
+  deduplication, standard exclusions and numeric `--abbrev=<n>` only.
+- Revisions, ranges and revision:path operands remain available. After an
+  explicit `--`, arguments are pathspecs, including filenames starting with
+  `-`; they cannot become options. Existing shell-operator and glob refusal
+  remains in force.
+
+Reject other harmless spellings too, including combined flags, alternate
+value forms and unused optional-value variants. Add future options only after
+reviewing their behavior; do not broaden the parser to mirror Git. This
+intentional compatibility restriction replaces the open-ended option policy
+in R020/R069 while preserving the audit's normal reads.
+
+Offline marker regressions exercise the reported recursive listing path:
+an uninspected child's sparse index references a missing tree, and its local
+or worktree SSH command is an executable marker that exits without networking.
+The unguarded positive probe runs the marker under the parent's hardened
+environment; all recursive option prefixes and value forms refuse through
+`AuditTools` before launch. Admitted parent listings retain gitlink evidence
+without touching the marker. Unknown-option and malformed-value regressions
+also assert the fixed refusal and no launch; positive real-Git tests retain
+listing, patch, revision, pickaxe and format behavior. Earlier child-diff and
+configured-program marker regressions remain intact. Refresh the reviewed
+guard fingerprint and launch inventory. No core flow is ported; no protocol,
+provider credential or deployment behavior changes.

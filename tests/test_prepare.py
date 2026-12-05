@@ -5,6 +5,8 @@ from __future__ import annotations
 import pathlib
 import subprocess
 
+import pytest
+
 from autop_runner.client import PlaneClient
 from autop_runner.config import RunnerConfig, git_read_env
 from autop_runner.executor import flowkit
@@ -13,6 +15,9 @@ from autop_runner.executor.registry import build_executors
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.worker import Worker
 from tests.fakeplane import CREDENTIAL, FakePlane
+
+# Preparation fixtures substitute disposable file remotes for GitHub.
+pytestmark = pytest.mark.usefixtures("fixture_file_transport")
 
 
 def git(cwd, *args):
@@ -84,12 +89,12 @@ def test_clone_for_prefers_the_explicit_mapping(tmp_path):
 
 
 def test_clone_for_refuses_a_mapped_directory_without_git(tmp_path):
+    from autop_runner.gitenv import UnsafeRepositoryConfig
+
     mapped = tmp_path / "ws" / "app"
     mapped.mkdir(parents=True)
-    _repo, path, refused = flowkit.clone_for(
-        _config(acme__app=mapped), _Session("acme/app")
-    )
-    assert path is None and refused.state == "abandoned" and refused.effect_free
+    with pytest.raises(UnsafeRepositoryConfig, match="inspection failed"):
+        flowkit.clone_for(_config(acme__app=mapped), _Session("acme/app"))
 
 
 def test_clone_for_names_a_job_without_a_repo(tmp_path):

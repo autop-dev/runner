@@ -33,6 +33,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig, origin_repo_name, valid_full_name
 from autop_runner.credentials.broker import TokenBroker
 from autop_runner.credentials.env import job_env
@@ -77,7 +78,18 @@ Run = Callable[..., subprocess.CompletedProcess]
 
 def _subprocess_run(argv, *, cwd, env, timeout) -> subprocess.CompletedProcess:
     return subprocess.run(
-        argv, cwd=cwd, env=env, timeout=timeout, capture_output=True, text=True
+        argv,
+        cwd=cwd,
+        env=(
+            gitenv.runner_git_env(env)
+            if argv[1:2] == ["clone"]
+            else gitenv.runner_repository_env(
+                Path(cwd), env, status=argv[1:2] == ["status"]
+            )
+        ),
+        timeout=timeout,
+        capture_output=True,
+        text=True,
     )
 
 
@@ -191,6 +203,10 @@ def _prepare(session, sink, run, env, repo, branch, url, target: Path) -> Outcom
         return run(["git", *args], cwd=cwd, env=env, timeout=timeout)
 
     if (target / ".git").exists():
+        try:
+            gitenv.refuse_unsafe_local_config(target)
+        except gitenv.UnsafeRepositoryConfig as exc:
+            return _failed(str(exc))
         got = git("remote", "get-url", "origin", cwd=target)
         origin = got.stdout.strip() if got.returncode == 0 else ""
         if not same_origin(origin, url):

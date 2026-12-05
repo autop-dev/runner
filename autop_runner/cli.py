@@ -40,7 +40,7 @@ import subprocess
 import sys
 from dataclasses import asdict, replace
 
-from autop_runner import __version__, credstore, issues, skills
+from autop_runner import __version__, credstore, gitenv, issues, skills
 from autop_runner.client import Incompatible, PlaneClient, PlaneError, Unauthorized
 from autop_runner.config import ConfigError, RunnerConfig
 from autop_runner.mobile import probe as mobile_probe
@@ -111,6 +111,11 @@ def _parser() -> argparse.ArgumentParser:
         )
         if name == "enroll":
             sp.add_argument("--url", help=f"Autop API URL (or {ENV_URL})")
+            sp.add_argument(
+                "--runner-env-file",
+                type=pathlib.Path,
+                help="also write a private Docker env file on the host, outside bind mounts",
+            )
             sp.add_argument(
                 "--token-stdin",
                 action="store_true",
@@ -480,6 +485,16 @@ def report(
 
 
 def cmd_enroll(args, config_path: pathlib.Path) -> int:
+    # Compose starts as root with only SETUID/SETGID. Enter the configured
+    # account before reading its 0700 state or writing its 0600 credential.
+    if execution_mode() == "container" and os.getuid() == 0:
+        from autop_runner import isolation
+
+        try:
+            isolation.start("container")
+        except isolation.IsolationError as exc:
+            print(f"enroll: {exc}")
+            return 2 if isinstance(exc, isolation.SharedAccountError) else 1
     url = args.url or os.environ.get(ENV_URL)
     if not url:
         print(f"enroll: pass --url or set {ENV_URL}")
@@ -519,13 +534,24 @@ def cmd_enroll(args, config_path: pathlib.Path) -> int:
     if not reg.get("enrolled"):
         print("enroll: Autop did not issue a credential")
         return 1
-    credstore.save(
-        args.credential_file,
-        credstore.Credential(
-            url=client.url, runner_id=reg["runner_id"], token=client.token
-        ),
+    credential = credstore.Credential(
+        url=client.url, runner_id=reg["runner_id"], token=client.token
     )
+    credstore.save(args.credential_file, credential)
     client.close()
+    if args.runner_env_file is not None:
+        from autop_runner.setup.isolation_migrate import (
+            MigrationError,
+            write_credential_env,
+        )
+
+        try:
+            write_credential_env(args.runner_env_file, credential)
+        except (OSError, MigrationError) as exc:
+            print(
+                f"enroll: credential saved, but Docker environment handoff failed: {exc}"
+            )
+            return 1
     caps = reg.get("capabilities") or {}
     print(
         f"enrolled runner {reg['runner_id']}; credential saved to "
@@ -560,13 +586,14 @@ def cmd_run(args, config_path: pathlib.Path) -> int:
         isolation.start(mode, state_dir=config_path.parent)
     except isolation.IsolationError as exc:
         print(f"run: {exc}")
-        return 1
+        return 2 if isinstance(exc, isolation.SharedAccountError) else 1
     disable_core_dumps()
     if mode == "direct-host":
         print(DIRECT_HOST_WARNING, file=sys.stderr)
         logging.getLogger("autop.runner").warning("execution mode: direct-host")
     try:
         cfg = RunnerConfig.load(config_path)
+        gitenv.write_runner_gitconfig(cfg.repos_dir)
         cred = credstore.load(args.credential_file)
         client = _client(cred.url, cred.token)
     except (ConfigError, credstore.CredentialError, ValueError) as exc:

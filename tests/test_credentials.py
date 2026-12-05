@@ -1482,6 +1482,12 @@ def test_job_env_never_carries_runner_or_github_credentials(leased):
         assert name not in env
     assert CREDENTIAL not in str(env)
     assert env["GIT_CONFIG_COUNT"] == "3"
+    # Runner-only hardening and repository binding must not reach the agent.
+    from autop_runner import gitenv
+
+    agent_keys = {env[f"GIT_CONFIG_KEY_{n}"] for n in range(3)}
+    assert agent_keys.isdisjoint(key for key, _ in gitenv.HARDENING)
+    assert not {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"}.intersection(env)
     assert (
         env["GIT_CONFIG_KEY_0"] == "credential.helper"
         and env["GIT_CONFIG_VALUE_0"] == ""

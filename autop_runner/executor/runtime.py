@@ -36,6 +36,7 @@ import threading
 import time
 from collections.abc import Callable
 
+from autop_runner import gitenv
 from autop_runner.credentials.broker import for_env
 from autop_runner.executor import rubric, toolchain
 from autop_runner.executor.outcome import (
@@ -198,6 +199,16 @@ def run_agent(
     (spec 044, R027): keep process supervision and CLI preparation, but add no
     runner-owned ``AUTOP_*`` variable or the evidence hook that depends on them.
     """
+    # Analyst/setup sessions can start in a non-repository scratch directory.
+    # Remember an existing checkout so deleting its marker cannot disable the
+    # post-agent check. Every runner Git operation still requires strict inspection.
+    checkout_started = os.path.lexists(cwd / ".git")
+
+    def unsafe_repository_key() -> str | None:
+        if checkout_started or os.path.lexists(cwd / ".git"):
+            return gitenv.unsafe_local_config(cwd)
+        return None
+
     if (
         settings.mobile is not None
         and flow in PUBLISHING_FLOWS
@@ -353,6 +364,13 @@ def run_agent(
 
     def complete(outcome: RunOutcome) -> RunOutcome:
         sync_tool_output_telemetry(sink, tool_output_dir)
+        key = unsafe_repository_key()
+        if key is not None:
+            return RunOutcome(
+                False,
+                f"unsafe repository configuration: {key}",
+                subtype="unsafe_repository_configuration",
+            )
         return with_autop_blockers(outcome, tool_output_dir)
 
     if provider in EXTERNAL_PROVIDERS:
@@ -643,6 +661,10 @@ def run_agent(
                                 break
                     if pushed_sha_resolver is not None:
                         landed["pushed_sha"] = pushed_sha_resolver()
+            except gitenv.UnsafeRepositoryConfig as exc:
+                landed["unsafe_repository_key"] = exc.key
+                settings.isolation.kill_process(proc)
+                break
             except Exception as exc:  # noqa: BLE001 — meta must never kill the run
                 log.warning("run_agent: event tracking error: %r", exc)
         proc.wait()
@@ -661,6 +683,15 @@ def run_agent(
         if feeder.error is not None:
             log.warning("claude run: stdin feed failed: %r", feeder.error)
     stderr = stderr_chunks[0] if stderr_chunks else ""
+    unsafe_key = landed.get("unsafe_repository_key") or unsafe_repository_key()
+    if unsafe_key is not None:
+        return complete(
+            RunOutcome(
+                False,
+                f"unsafe repository configuration: {unsafe_key}",
+                subtype="unsafe_repository_configuration",
+            )
+        )
     correction = landed.get("publication_correction")
     if correction is not None and not cancelled.is_set():
         verification, session_id, remaining_turns = correction

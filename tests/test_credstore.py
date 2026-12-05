@@ -1,3 +1,4 @@
+import os
 import stat
 
 import pytest
@@ -24,3 +25,13 @@ def test_environment_wins_and_must_be_complete(tmp_path):
 def test_missing_file_says_how_to_fix(tmp_path):
     with pytest.raises(credstore.CredentialError, match="autop runner enroll"):
         credstore.load(tmp_path / "none", env={})
+
+
+def test_token_env_is_removed_after_load(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUTOP_RUNNER_TOKEN", "runner-secret")
+    monkeypatch.setenv("AUTOP_ENROLL_TOKEN", "enroll-secret")
+    monkeypatch.setenv("AUTOP_URL", "https://api.autop.test")
+    credential = credstore.load(tmp_path / "none")
+    assert credential.token == "runner-secret"
+    assert "AUTOP_RUNNER_TOKEN" not in os.environ
+    assert "AUTOP_ENROLL_TOKEN" not in os.environ

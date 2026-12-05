@@ -541,7 +541,16 @@ def test_retry_can_publish_a_kept_commit_after_independent_approval(
 
 @pytest.mark.parametrize(
     "change",
-    ["dirty", "moved", "description", "hold", "cancel", "deadline", "exception"],
+    [
+        "dirty",
+        "moved",
+        "description",
+        "hold",
+        "cancel",
+        "deadline",
+        "exception",
+        "unsafe",
+    ],
 )
 def test_changes_during_review_withhold_pr_creation(
     implementation, monkeypatch, change
@@ -566,6 +575,10 @@ def test_changes_during_review_withhold_pr_creation(
                 expired = True
             elif change == "exception":
                 raise RuntimeError("private diagnostic must stay local")
+            elif change == "unsafe":
+                from autop_runner.gitenv import UnsafeRepositoryConfig
+
+                raise UnsafeRepositoryConfig("remote.origin.uploadpack")
             elif change == "hold":
                 state = implementation.tmp / "gh.json"
                 data = json.loads(state.read_text())
@@ -606,6 +619,10 @@ def test_changes_during_review_withhold_pr_creation(
     assert result.report["action"] == "fail", result.report
     assert result.gh["prs"] == {}
     assert "private diagnostic" not in str(result.report)
+    if change == "unsafe":
+        assert result.report["outcome"]["reason"] == (
+            "unsafe repository configuration: remote.origin.uploadpack"
+        )
 
 
 def test_exact_sha_recovery_cannot_create_a_pr_without_local_review(implementation):

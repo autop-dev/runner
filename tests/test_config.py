@@ -11,7 +11,9 @@ import subprocess
 
 import pytest
 
+from autop_runner import gitenv
 from autop_runner.config import ConfigError, RunnerConfig, git_read_env
+from tests.conftest import git_metadata
 
 
 def test_valid_config_round_trips(valid_config, tmp_path):
@@ -23,6 +25,46 @@ def test_valid_config_round_trips(valid_config, tmp_path):
     assert cfg.repos[0].workspace == tmp_path / "ws" / "example"
     assert cfg.runtimes == ("claude", "codex")
     assert [r.full_name for r in cfg.ready_repos()] == ["autop-dev/example"]
+
+
+def test_discovery_skips_unsafe_clone_and_keeps_healthy_sibling(
+    valid_config, tmp_path, monkeypatch
+):
+    repos = tmp_path / "repos"
+    for name in ("bad", "good"):
+        metadata = repos / name / ".git"
+        git_metadata(metadata)
+        (metadata / "config").write_text(
+            '[remote "origin"]\nurl = https://github.com/acme/'
+            + name
+            + "\n"
+            + ("uploadpack = /secret/program\n" if name == "bad" else "")
+        )
+    calls = []
+
+    def run(argv, **kwargs):
+        if argv[:3] == ["git", "config", "--file"]:
+            assert argv[4:] == ["--no-includes", "--null", "--list"]
+            output = (
+                b"remote.origin.uploadpack\n/secret/program\0"
+                if pathlib.Path(argv[3]).parent.parent.name == "bad"
+                else b"remote.origin.url\nhttps://github.com/acme/good\0"
+            )
+            return subprocess.CompletedProcess(argv, 0, output, b"")
+        calls.append(argv)
+        assert argv[2] == str(repos / "good")
+        return subprocess.CompletedProcess(argv, 0, "https://github.com/acme/good", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    valid_config.update(repos={}, repos_dir=str(repos))
+    cfg = RunnerConfig.from_dict(valid_config)
+    assert [r.full_name for r in cfg.ready_repos()] == ["acme/good"]
+    assert len(calls) == 1
+    with pytest.raises(
+        gitenv.UnsafeRepositoryConfig, match=r"remote\.origin\.uploadpack"
+    ):
+        cfg.clone_of("acme/bad")
+    assert len(calls) == 1
 
 
 def test_load_from_file(valid_config, tmp_path):

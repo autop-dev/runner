@@ -25,6 +25,7 @@ import pathlib
 import re
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.executor import (
     gitops,
     implementation_hold,
@@ -701,6 +702,8 @@ def publish_implement_timeout(
                 return None
             pr = created
         _state(TIMEOUT_PUBLISHED)
+    except gitenv.UnsafeRepositoryConfig:
+        raise
     except Exception as exc:  # noqa: BLE001 — retain the established timeout fallback
         log.warning(
             "timeout publication failed: %s", publication.bounded_diagnostic(str(exc))

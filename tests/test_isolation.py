@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import logging
+import pathlib
 import signal
 from types import SimpleNamespace
 
@@ -65,7 +66,13 @@ def test_root_with_ids_drops_to_the_runner_account_keeping_two_capabilities(
     assert "agent isolation: separate account" in caplog.text
 
 
-@pytest.mark.parametrize("uid, env", [(501, IDS), (0, {})])
+@pytest.mark.parametrize(
+    "uid, env",
+    [
+        (501, {**IDS, "AUTOP_ALLOW_SHARED_ACCOUNT": "1"}),
+        (0, {"AUTOP_ALLOW_SHARED_ACCOUNT": "1"}),
+    ],
+)
 def test_without_root_or_ids_the_runner_is_unchanged_and_logs_shared(
     monkeypatch, caplog, uid, env
 ):
@@ -79,6 +86,52 @@ def test_without_root_or_ids_the_runner_is_unchanged_and_logs_shared(
     assert isolation.start("container", env) == isolation.SHARED
     assert changed == []
     assert "agent isolation: shared account" in caplog.text
+
+
+def test_container_shared_account_refuses_without_opt_in(monkeypatch):
+    monkeypatch.setattr(isolation.os, "getuid", lambda: 1000)
+    with pytest.raises(
+        isolation.SharedAccountError, match="autop runner setup"
+    ) as error:
+        isolation.start("container", {})
+    assert "AUTOP_ALLOW_SHARED_ACCOUNT" in str(error.value)
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_equal_account_uids_never_claim_separate_isolation(
+    monkeypatch, caplog, allowed
+):
+    monkeypatch.setattr(isolation.os, "getuid", lambda: 0)
+    env = {**IDS, "AUTOP_AGENT_UID": IDS["AUTOP_RUNNER_UID"]}
+    if allowed:
+        env["AUTOP_ALLOW_SHARED_ACCOUNT"] = "1"
+        assert isolation.start("container", env) == isolation.SHARED
+        assert "shared account explicitly allowed" in caplog.text
+    else:
+        with pytest.raises(isolation.SharedAccountError):
+            isolation.start("container", env)
+    assert "separate account" not in caplog.text
+
+
+def test_opt_in_starts_with_warning(monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="autop.runner")
+    monkeypatch.setattr(isolation.os, "getuid", lambda: 1000)
+    assert (
+        isolation.start("container", {"AUTOP_ALLOW_SHARED_ACCOUNT": "1"})
+        == isolation.SHARED
+    )
+    assert "shared account explicitly allowed" in caplog.text
+
+
+def test_checked_in_compose_separates_accounts():
+    compose = (pathlib.Path(__file__).parents[1] / "deploy" / "compose.yml").read_text()
+    assert 'user: "0:0"' in compose
+    assert "cap_drop: [ALL]" in compose
+    assert "cap_add: [SETUID, SETGID]" in compose
+    assert 'security_opt: ["no-new-privileges:true"]' in compose
+    assert "AUTOP_RUNNER_UID:" in compose
+    assert "AUTOP_RUNNER_GID:" in compose
+    assert "AUTOP_AGENT_UID:" in compose
 
 
 def test_isolated_termination_signals_from_the_agent_account(monkeypatch):
