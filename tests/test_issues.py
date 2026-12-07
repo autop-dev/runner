@@ -541,6 +541,14 @@ def test_labels_create_then_edit_fallback():
     assert seen.count("create") == len(issues.LABELS) == seen.count("edit")
 
 
+def test_labels_include_release_ready():
+    assert (
+        "release-ready",
+        "0e8a16",
+        "Approved and held for its epic's release; no longer blocks",
+    ) in issues.LABELS
+
+
 @pytest.mark.parametrize(
     "text, want",
     [

@@ -17,7 +17,7 @@ def test_a_hold_label_precedes_dependency_reads(label):
 @pytest.mark.parametrize(
     "native,body,state,expected",
     [
-        ([[{"state": "open"}]], "", "closed", "open native"),
+        ([[{"state": "open", "labels": []}]], "", "closed", "open native"),
         ([[{"state": "closed"}]], "", "closed", ""),
         ([[]], "Blocked-by: #8", "open", "dependency acme/app#8"),
         ([[]], "Blocked-by: acme/control#8", "closed", ""),
@@ -35,7 +35,7 @@ def test_native_and_body_dependencies_fail_closed(native, body, state, expected)
         if path == "repos/acme/app/issues/7":
             return {"state": "open", "body": body, "labels": []}
         assert path.startswith("repos/acme/")
-        return {"state": state}
+        return {"state": state, "labels": []}
 
     result = reason(read, "acme/app", 7)
     assert expected in result if expected else result == ""
@@ -56,6 +56,7 @@ def test_native_cross_repo_state_does_not_require_a_wider_token(state):
                 [
                     {
                         "state": state,
+                        "labels": [],
                         "url": "https://api.github.com/repos/acme/private/issues/8",
                     }
                 ]
@@ -98,7 +99,7 @@ def test_readable_open_sibling_repo_dependency_still_holds():
             return [[]]
         if path == "repos/acme/app/issues/7":
             return {"state": "open", "body": "Blocked-by: acme/private#8"}
-        return {"state": "open"}
+        return {"state": "open", "labels": []}
 
     assert (
         reason(read, "acme/app", 7) == "open implementation dependency acme/private#8"
@@ -127,11 +128,52 @@ def test_later_native_pages_still_block_before_body_reuse():
                         "url": "https://api.github.com/repos/acme/private/issues/8",
                     }
                 ],
-                [{"state": "open"}],
+                [{"state": "open", "labels": []}],
             ]
         return {"state": "open", "body": "Blocked-by: acme/private#8"}
 
     assert reason(read, "acme/app", 7) == "open native implementation dependency"
+
+
+def test_ready_native_dependency_is_not_a_hold():
+    def read(path, pages=False):
+        if pages:
+            return [[{"state": "open", "labels": [{"name": "release-ready"}]}]]
+        return {"state": "open", "body": "", "labels": []}
+
+    assert reason(read, "acme/app", 7) == ""
+
+
+def test_ready_same_repository_body_reference_is_not_a_hold():
+    def read(path, pages=False):
+        if pages:
+            return [[]]
+        if path == "repos/acme/app/issues/7":
+            return {"state": "open", "body": "Blocked-by: #8", "labels": []}
+        return {"state": "open", "labels": [{"name": "release-ready"}]}
+
+    assert reason(read, "acme/app", 7) == ""
+
+
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        ([], "open native implementation dependency"),
+        (None, UNKNOWN),
+        ({"name": "release-ready"}, UNKNOWN),
+        ([{"name": None}], UNKNOWN),
+    ],
+)
+def test_unlabelled_or_unreadable_labels_dependency_still_withholds(labels, expected):
+    def read(path, pages=False):
+        if pages:
+            row = {"state": "open"}
+            if labels is not None:
+                row["labels"] = labels
+            return [[row]]
+        return {"state": "open", "body": "", "labels": []}
+
+    assert reason(read, "acme/app", 7) == expected
 
 
 def test_blocked_headline_reports_the_hold_without_inventing_an_agent_exit():

@@ -18,8 +18,19 @@ from autop_runner.executor import gitops
 from autop_runner.executor.outcome import RunOutcome
 
 UNKNOWN = "could not verify implementation holds"
+READY_LABEL = "release-ready"
 _LINE = re.compile(r"^\s*blocked[- ]by:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _REF = re.compile(r"(?:([\w.-]+/[\w.-]+))?#(\d+)")
+
+
+def _ready(row) -> bool | None:
+    labels = row.get("labels")
+    if not isinstance(labels, list) or any(
+        not isinstance(label, dict) or not isinstance(label.get("name"), str)
+        for label in labels
+    ):
+        return None
+    return any(label["name"] == READY_LABEL for label in labels)
 
 
 def reason(read, repo: str, issue: int, question_label="blocked-on-question") -> str:
@@ -51,6 +62,11 @@ def reason(read, repo: str, issue: int, question_label="blocked-on-question") ->
             if not isinstance(row, dict) or row.get("state") not in {"open", "closed"}:
                 return UNKNOWN
             if row["state"] == "open":
+                ready = _ready(row)
+                if ready is None:
+                    return UNKNOWN
+                if ready:
+                    continue
                 return "open native implementation dependency"
             # The native endpoint already supplies live state for private
             # cross-repo blockers. Do not re-read the same issue with a token
@@ -92,6 +108,11 @@ def reason(read, repo: str, issue: int, question_label="blocked-on-question") ->
                 continue
             return UNKNOWN
         if dependency["state"] == "open":
+            ready = _ready(dependency)
+            if ready is None:
+                return UNKNOWN
+            if ready:
+                continue
             return f"open implementation dependency {owner_repo}#{number}"
     return ""
 
