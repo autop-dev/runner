@@ -1,10 +1,21 @@
 from autop_runner import protocol
+from autop_runner.client import PlaneClient
+from tests.fakeplane import CREDENTIAL, FakePlane
 
 
 def test_protocol_maximum_is_35_and_negotiates_34_with_an_older_plane():
+    plane = FakePlane(plane_range=(16, 34))
+    client = PlaneClient(
+        "https://api.autop.test", CREDENTIAL, transport=plane.transport()
+    )
+
+    registration = client.register({"name": "macmini-1"})
+
     assert protocol.PROTOCOL_MIN == 16
     assert protocol.PROTOCOL_MAX == protocol.READY_BLOCKER == 35
-    assert min(protocol.PROTOCOL_MAX, 34) == 34
+    assert plane.requests[0][1]["protocol_min"] == 16
+    assert plane.requests[0][1]["protocol_max"] == 35
+    assert registration["protocol"] == 34
     assert protocol.PROJECT_AUDIT == 24
     assert "project_audit" in protocol.FLOWS
 
