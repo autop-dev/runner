@@ -83,7 +83,7 @@ if scenario.startswith("blocked_"):
     state = pathlib.Path(os.environ["GH_STATE"])
     data = json.loads(state.read_text()) if state.exists() else {{}}
     if scenario == "blocked_native":
-        data["dependencies"] = [[{{"state": "open", "number": 8}}]]
+        data["dependencies"] = [[{{"state": "open", "number": 8, "labels": []}}]]
     elif scenario == "blocked_body":
         data["body"] = "Blocked-by: #8"
     else:

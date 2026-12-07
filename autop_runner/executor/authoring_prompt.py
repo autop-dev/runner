@@ -75,10 +75,11 @@ Structure:
   sub-issues only), 2 to 100 stories per epic. Every epic carries an
   `integration_branch` `epic/NNN-<slug>` (its release key and the spec's
   directory name); each non-direct story carries the same branch.
-- A repository with exactly one non-human story that blocks no story in another
-  repository is direct: create no branch, put no `Integration branch:` line on
-  its story; its PR targets the default branch and is held as that repository's
-  release until the epic releases.
+- A repository with exactly one non-human story is direct, whatever that story
+  blocks: create no branch, put no `Integration branch:` line on its story; its
+  PR targets the default branch and is held as that repository's release until
+  the epic releases. Autop labels an approved direct story `release-ready`;
+  from then on it no longer blocks the stories that wait for it.
 - File each story in the repository its tasks change; a story spanning
   repositories gets one issue in the source-of-truth repository naming the
   others. Every repository is one of the project's.

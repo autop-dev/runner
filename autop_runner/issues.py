@@ -78,6 +78,11 @@ LABELS = (
     ("P2", "fbca04", "Medium / features"),
     ("P3", "0e8a16", "Low / tech-debt"),
     ("retro-proposal", "0e8a16", "Autop retrospective improvement proposal"),
+    (
+        "release-ready",
+        "0e8a16",
+        "Approved and held for its epic's release; no longer blocks",
+    ),
 )
 
 

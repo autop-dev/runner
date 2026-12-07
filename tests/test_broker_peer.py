@@ -244,5 +244,5 @@ def test_peer_pid_reads_the_connecting_process_on_this_platform():
         assert peer_pid(left) == os.getpid()
 
 
-def test_protocol_constants_are_unchanged():
-    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 34)
+def test_protocol_constants_match_current_range():
+    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 35)

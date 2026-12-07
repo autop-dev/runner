@@ -87,7 +87,9 @@ PROTOCOL_MIN = 16
 #      (control spec 086); mobile runners report ready tools, check states and
 #      installed versions at registration (control spec 087 US5). The plane
 #      shares the number: both are optional fields an older 34 runner omits.
-PROTOCOL_MAX = 34
+# 35 — a runner's implementation hold accepts an open blocker labelled
+#      release-ready (control spec 098).
+PROTOCOL_MAX = 35
 SPEC_INPUTS = 12
 REPAIR_SPEC = 13
 APPROVAL_GATE = 14
@@ -111,6 +113,8 @@ COMMENT_INTERPRET = 29
 READ_REPOS = 33
 # atc's AUTOP_BLOCKERS: below it the runner omits guard-refusal evidence.
 AUTOP_BLOCKERS = 34
+# atc's READY_BLOCKER: below it every open implementation blocker remains a hold.
+READY_BLOCKER = 35
 
 # Defaults mirror the plane's; the server's values win after negotiation.
 DEFAULT_CLAIM_WAIT_SECONDS = 30

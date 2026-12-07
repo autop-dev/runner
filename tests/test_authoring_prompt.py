@@ -30,17 +30,20 @@ def test_the_rejected_web1464_shape_is_what_the_prompt_rules_out():
     assert "under `contracts/` or `inputs/` only" in text
 
 
-def test_the_prompt_teaches_direct_repositories():
+def test_prompt_teaches_single_story_direct_and_release_ready():
     text = " ".join(authoring_prompt.render({"session_id": "x"}).split())
 
-    assert "exactly one non-human story that blocks no story in another" in text
+    assert "exactly one non-human story is direct, whatever that story blocks" in text
     assert "create no branch, put no `Integration branch:` line" in text
     assert "its PR targets the default branch" in text
     assert "held as that repository's release" in text
+    assert "Autop labels an approved direct story `release-ready`" in text
+    assert "it no longer blocks the stories that wait for it" in text
+    assert "blocks no story" not in text
     assert "`Direct repositories:` itself; leave them out" in text
     assert "required on every epic" in text
     assert "The epic and every story carry" not in text
-    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 34)
+    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 35)
 
 
 def test_the_prompt_leaves_plane_appended_lines_to_atc():

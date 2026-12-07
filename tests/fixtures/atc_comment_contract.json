@@ -6,7 +6,7 @@
   },
   "protocol": {
     "minimum": 16,
-    "maximum": 34,
+    "maximum": 35,
     "feature": 29,
     "older_runner_maximum": 28,
     "older_job_minimum": 28,

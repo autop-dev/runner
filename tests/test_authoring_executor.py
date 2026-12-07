@@ -506,7 +506,7 @@ def test_a_worktree_held_by_another_turn_abandons_effect_free(world):
 
 
 def test_the_kind_is_registered_and_the_ranges_overlap(world):
-    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 34)
+    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 35)
     assert protocol.AUTHORING_TURN == 23
     assert "authoring_turn" in protocol.FLOWS
     assert "authoring_turn" in build_executors(world.config, world.settings)

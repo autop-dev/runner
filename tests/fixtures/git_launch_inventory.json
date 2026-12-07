@@ -116,7 +116,7 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implementation_hold.py": {
-    "sha256": "36dc51daba69f9e0de67c31f6b875117a1697113b36fcb71c24d130153316719",
+    "sha256": "429c674b88275cea180fca3c9ed91b968b2b8fefe7595f0ddcec8c353c71f3fa",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/issue_comment.py": {
@@ -252,7 +252,7 @@
     "reason": "Non-Git agent-account signal helper."
   },
   "issues.py": {
-    "sha256": "c246b00b4456491768e81e96d20d50498ebfdf914cc4c2443294b0ec49fd9584",
+    "sha256": "afb862802b7bc8d65977585b7e679bfa6801a8312fada12ec9d4880fb56aeb08",
     "reason": "Human gh issue API commands, no Git launcher."
   },
   "load.py": {
