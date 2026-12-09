@@ -179,6 +179,8 @@ def test_assignee_flags_replace_or_drop_the_default(monkeypatch, tmp_path):
         ("--assignee", "bob", "--no-assignee"),
         ("--assignee", "bad login"),
         ("--assignee", "acme/team"),
+        ("--assignee", "bob-"),
+        ("--assignee", "bob--carol"),
     ],
 )
 def test_exclusive_or_invalid_assignee_flags_refused_before_gh(

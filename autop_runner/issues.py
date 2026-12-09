@@ -56,7 +56,7 @@ _REF_RE = re.compile(
 )
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _BLOCKED_BY_LINE = re.compile(r"(?im)^blocked[- ]by:\s*(.+)$")
-_USER_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_USER_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 
 # (name, color, description): `ensure-labels.sh`, renamed to `autop` like atc's
 # own retro labels, plus `epic`, which the core applied without creating.

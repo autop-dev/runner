@@ -252,7 +252,7 @@
     "reason": "Non-Git agent-account signal helper."
   },
   "issues.py": {
-    "sha256": "d4618ab132e32759f4dbddb1459568afb6a91657513f53af502b4c02e870f7a6",
+    "sha256": "b21b8783a4f13a2a49b326bfd4bd6f6532cb00be3161868eae837105af4ec260",
     "reason": "Human gh issue API commands, no Git launcher."
   },
   "load.py": {

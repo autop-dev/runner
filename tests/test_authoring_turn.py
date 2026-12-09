@@ -327,7 +327,7 @@ def test_unknown_keys_are_dropped_with_warnings():
     ]
 
 
-@pytest.mark.parametrize("assignees", [["bob", "carol"], []])
+@pytest.mark.parametrize("assignees", [["bob", "carol"], [], ["filer"]])
 def test_item_assignees_are_kept(assignees):
     raw = _proposal()
     raw["proposal"][1]["assignees"] = assignees
@@ -349,7 +349,8 @@ def test_item_assignees_are_kept(assignees):
         ["a" * 40],
         ["bad login"],
         ["acme/team"],
-        ["filer"],
+        ["bob-"],
+        ["bob--carol"],
     ],
 )
 def test_malformed_item_assignees_fail_bad_assignee(assignees):

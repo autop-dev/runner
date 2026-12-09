@@ -71,7 +71,7 @@ _SPEC_PATH = re.compile(r"specs/([A-Za-z0-9_][A-Za-z0-9._-]*)/spec\.md")
 _ANCHOR = re.compile(r"user-story-[1-9][0-9]*")
 _ISSUE_REF = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]*")
 _BRANCH = re.compile(r"epic/[0-9]{3,}-[a-z0-9][a-z0-9-]*")
-_USER_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+_USER_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 # The body's `## Size budget` section up to the next heading, and its first
 # `upper bound <= N` (or the skill's `upper bound N`): the plane's reading.
 _BUDGET = re.compile(
@@ -386,8 +386,7 @@ def _item(i: int, raw: dict) -> dict:
             or len(assignees) > 10
             or not all(
                 isinstance(login, str)
-                and (value := login.removeprefix("@")) != "filer"
-                and _USER_LOGIN.fullmatch(value)
+                and _USER_LOGIN.fullmatch(login.removeprefix("@"))
                 for login in assignees
             )
         ):
