@@ -68,6 +68,9 @@ operations. Setup container probe scripts only test filesystem access.
 Service/Compose templates start the runner or agent; they contain no Git
 launch. The JSON inventory records a reason for each module/template,
 including conservative matches that do not launch processes today.
+The issue CLI's assignee flags only change the validated arguments passed to
+the person's existing `gh issue create` process in `issues.py`; `cli.py` still
+only parses and dispatches that command, and neither module launches Git.
 
 ## Enforced review boundary
 

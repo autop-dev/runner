@@ -265,6 +265,17 @@ def _issue_parser(groups) -> None:
         metavar="REF",
         help="blocking issue (repeatable): native link plus a Blocked-by: line",
     )
+    add.add_argument(
+        "--assignee",
+        action="append",
+        metavar="LOGIN",
+        help="GitHub user to assign (repeatable; replaces the @me default)",
+    )
+    add.add_argument(
+        "--no-assignee",
+        action="store_true",
+        help="leave the issue unassigned instead of assigning @me",
+    )
     link = sub.add_parser("link", help="add sub-issue/blocked-by links to an issue")
     link.add_argument("issue", help="owner/repo#N or URL")
     link.add_argument("--parent")

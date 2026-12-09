@@ -1,6 +1,6 @@
 {
   "cli.py": {
-    "sha256": "68ffe0896a3554ad397131ae3b42382244a8ff62a9ef06c5ea6f23e3ac7240a5",
+    "sha256": "b2ab3afb0d090371f65e4bb9b4858f8ff7de16e6617f99cadcc81af627f52da7",
     "reason": "Docker runner-status probe and worker delegation; no direct Git launcher."
   },
   "config.py": {
@@ -252,7 +252,7 @@
     "reason": "Non-Git agent-account signal helper."
   },
   "issues.py": {
-    "sha256": "afb862802b7bc8d65977585b7e679bfa6801a8312fada12ec9d4880fb56aeb08",
+    "sha256": "d4618ab132e32759f4dbddb1459568afb6a91657513f53af502b4c02e870f7a6",
     "reason": "Human gh issue API commands, no Git launcher."
   },
   "load.py": {

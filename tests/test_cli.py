@@ -68,12 +68,13 @@ def test_protocol_range_includes_ci_classification(valid_config, tmp_path, capsy
     # implement packets (control spec 078); 32 pinned review specs; 33 read-only
     # sibling repos (spec 079); 34 guard refusals in run outcomes (spec 086)
     # and the mobile runner's ready tools and inventory (spec 087 US5); 35 a
-    # release-ready implementation blocker (control spec 098).
-    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 35)
+    # release-ready implementation blocker (control spec 098); 36 authoring
+    # proposal items may carry assignees (control spec 099).
+    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 36)
     path = tmp_path / "runner.json"
     path.write_text(json.dumps(valid_config))
     assert main(["runner", "--config", str(path), "status"]) == 0
-    assert "protocol 16..35" in capsys.readouterr().out
+    assert "protocol 16..36" in capsys.readouterr().out
 
 
 def test_runner_control_gate_is_20():
