@@ -98,6 +98,27 @@ def run_add(fake: FakeGh, **kw) -> issues.Ref:
     return issues.add(issues.Gh(fake), req(**kw), out=lambda *_: None)
 
 
+def run_cli_add(monkeypatch, fake: FakeGh, body: pathlib.Path, *extra: str) -> int:
+    monkeypatch.setattr(issues, "_default_run", fake)
+    return cli.main(
+        [
+            "issue",
+            "add",
+            "--board",
+            "acme/7",
+            "--repo",
+            "acme/app",
+            "--title",
+            "Add export",
+            "--body-file",
+            str(body),
+            "--priority",
+            "P2",
+            *extra,
+        ]
+    )
+
+
 def body_for_final_size(size: int, *, prefix: str = "body:", spec: str | None = None):
     base = prefix.rstrip("\n")
     base_size = len(issues.compose_body(base, spec, (), "acme/app").encode())
@@ -121,6 +142,75 @@ def test_add_creates_labels_boards_and_sets_todo_and_priority():
     assert [e[e.index("--field-id") + 1] for e in edits] == ["F_S", "F_P"]
     assert [e[-1] for e in edits] == ["O_T", "O_P2"]
     assert all(e[e.index("--project-id") + 1] == "PVT_1" for e in edits)
+
+
+def test_add_assigns_me_by_default():
+    fake = FakeGh()
+
+    run_add(fake)
+
+    (create,) = fake.find("issue", "create")
+    assert create[create.index("--assignee") + 1] == "@me"
+
+
+@pytest.mark.parametrize(
+    ("logins", "expected"),
+    [(("@me",), "@me"), (("@me", "@carol"), "@me,carol"), (("me",), "me")],
+)
+def test_explicit_assignee_preserves_me_sentinel(
+    monkeypatch, tmp_path, logins, expected
+):
+    body = tmp_path / "body.md"
+    body.write_text("Issue body")
+    fake = FakeGh()
+    flags = [part for login in logins for part in ("--assignee", login)]
+
+    assert run_cli_add(monkeypatch, fake, body, *flags) == 0
+
+    (create,) = fake.find("issue", "create")
+    assert create[create.index("--assignee") + 1] == expected
+
+
+def test_assignee_flags_replace_or_drop_the_default(monkeypatch, tmp_path):
+    body = tmp_path / "body.md"
+    body.write_text("Issue body")
+    assigned = FakeGh()
+    assert (
+        run_cli_add(
+            monkeypatch, assigned, body, "--assignee", "bob", "--assignee", "@carol"
+        )
+        == 0
+    )
+    (create,) = assigned.find("issue", "create")
+    assert create[create.index("--assignee") + 1] == "bob,carol"
+    assert "@me" not in create
+
+    unassigned = FakeGh()
+    assert run_cli_add(monkeypatch, unassigned, body, "--no-assignee") == 0
+    (create,) = unassigned.find("issue", "create")
+    assert "--assignee" not in create
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ("--assignee", "bob", "--no-assignee"),
+        ("--assignee", "bad login"),
+        ("--assignee", "acme/team"),
+        ("--assignee", "bob-"),
+        ("--assignee", "bob--carol"),
+        ("--assignee", "@@me"),
+    ],
+)
+def test_exclusive_or_invalid_assignee_flags_refused_before_gh(
+    monkeypatch, tmp_path, flags
+):
+    body = tmp_path / "body.md"
+    body.write_text("Issue body")
+    fake = FakeGh()
+
+    assert run_cli_add(monkeypatch, fake, body, *flags) == 1
+    assert fake.calls == []
 
 
 def test_epic_and_human_labels():
@@ -386,7 +476,7 @@ def test_other_item_add_failure_makes_no_lookup():
     assert not fake.find("api", "graphql")
 
 
-def test_successful_item_add_argv_is_unchanged():
+def test_successful_item_add_argv_includes_default_assignee():
     fake = FakeGh()
 
     run_add(fake)
@@ -439,6 +529,8 @@ def test_successful_item_add_argv_is_unchanged():
             "Add export",
             "--body-file",
             body_path,
+            "--assignee",
+            "@me",
             "--label",
             "autop",
             "--label",

@@ -327,6 +327,45 @@ def test_unknown_keys_are_dropped_with_warnings():
     ]
 
 
+@pytest.mark.parametrize("assignees", [["bob", "carol"], [], ["@bob"]])
+def test_item_assignees_are_kept(assignees):
+    raw = _proposal()
+    raw["proposal"][1]["assignees"] = assignees
+
+    result, error, warnings = _parse(raw)
+
+    assert error is None
+    assert result["proposal"][1]["assignees"] == assignees
+    assert not any("assignees" in warning for warning in warnings)
+
+
+@pytest.mark.parametrize(
+    "assignees",
+    [
+        "bob",
+        ["bob"] * 11,
+        [1],
+        [""],
+        ["a" * 40],
+        ["bad login"],
+        ["acme/team"],
+        ["bob-"],
+        ["bob--carol"],
+        ["filer"],
+        ["@filer"],
+    ],
+)
+def test_malformed_item_assignees_fail_bad_assignee(assignees):
+    raw = _proposal()
+    raw["proposal"][1]["assignees"] = assignees
+
+    result, error, _ = _parse(raw)
+
+    assert result is None
+    assert error == "items[1]: bad_assignee"
+    assert "`items[1]: bad_assignee`" in correction(error)
+
+
 def test_ask_drops_a_proposal_with_a_warning():
     result, error, warnings = _parse({"kind": "ask", "proposal": []})
     assert error is None and "proposal" not in result

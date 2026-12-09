@@ -43,7 +43,17 @@ def test_prompt_teaches_single_story_direct_and_release_ready():
     assert "`Direct repositories:` itself; leave them out" in text
     assert "required on every epic" in text
     assert "The epic and every story carry" not in text
-    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 35)
+    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 36)
+
+
+def test_prompt_teaches_default_assignee_and_explicit_ask():
+    text = " ".join(authoring_prompt.render({"session_id": "x"}).split())
+
+    assert "Each issue is assigned to the person who started this chat" in text
+    assert "only when the person explicitly asks for different assignees" in text
+    assert "a list of GitHub logins, or `[]` to leave it unassigned" in text
+    assert "Otherwise omit the key" in text
+    assert '"assignees": [<login>, …] (optional)' in text
 
 
 def test_the_prompt_leaves_plane_appended_lines_to_atc():

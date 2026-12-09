@@ -56,6 +56,7 @@ _REF_RE = re.compile(
 )
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _BLOCKED_BY_LINE = re.compile(r"(?im)^blocked[- ]by:\s*(.+)$")
+_USER_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 
 # (name, color, description): `ensure-labels.sh`, renamed to `autop` like atc's
 # own retro labels, plus `epic`, which the core applied without creating.
@@ -223,6 +224,7 @@ class NewIssue:
     human: bool = False
     parent: str | None = None
     blocked_by: tuple[str, ...] = ()
+    assignees: tuple[str, ...] = ("@me",)
 
 
 def compose_body(
@@ -337,6 +339,7 @@ def add(gh: Gh, req: NewIssue, out=print) -> Ref:
                 req.title,
                 "--body-file",
                 str(body_path),
+                *(("--assignee", ",".join(req.assignees)) if req.assignees else ()),
                 *(a for n in labels for a in ("--label", n)),
             )
             .strip()
@@ -533,6 +536,24 @@ def main(args, gh: Gh | None = None) -> int:
     gh = gh or Gh()
     try:
         if args.issue_command == "add":
+            if args.assignee and args.no_assignee:
+                raise IssueError("--assignee and --no-assignee are exclusive")
+            assignees = ("@me",)
+            if args.no_assignee:
+                assignees = ()
+            elif args.assignee:
+                if not all(
+                    _USER_LOGIN.fullmatch(login.removeprefix("@"))
+                    for login in args.assignee
+                ):
+                    raise IssueError(
+                        "--assignee must be a GitHub user login of 1-39 letters, "
+                        "digits, or hyphens"
+                    )
+                assignees = tuple(
+                    login if login == "@me" else login.removeprefix("@")
+                    for login in args.assignee
+                )
             body = (
                 sys.stdin.read()
                 if args.body_file == "-"
@@ -551,6 +572,7 @@ def main(args, gh: Gh | None = None) -> int:
                     human=args.human,
                     parent=args.parent,
                     blocked_by=tuple(args.blocked_by or ()),
+                    assignees=assignees,
                 ),
             )
         elif args.issue_command == "link":

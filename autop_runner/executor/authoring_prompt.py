@@ -69,6 +69,10 @@ not in the body. An upper bound above 300, or no credible bound, means narrow
 and split before proposing. At most 12 tasks per story as an additional guard.
 
 Structure:
+- Each issue is assigned to the person who started this chat unless they ask
+  otherwise. Set `assignees` on an item only when the person explicitly asks
+  for different assignees for it: a list of GitHub logins, or `[]` to leave it
+  unassigned. Otherwise omit the key.
 - One user story passing the sizing gate: one `standalone` issue, no epic.
 - Two or more stories: one `epic` in the source-of-truth repository plus one
   `story` per user story, each with the epic as `parent` (one level of
@@ -192,7 +196,8 @@ before the block is the reply; a block sent alone carries it as `"reply"`.
   "integration_branch": "epic/NNN-<slug>" (required on every epic and each
   non-direct story), "human":
   false, "size_upper_bound": <int <= 300> (stories and standalone items),
-  "verification_minutes": <int> or null (stories and standalone items)}`.
+  "verification_minutes": <int> or null (stories and standalone items),
+  "assignees": [<login>, …] (optional)}`.
 Titles are 1-200 characters on one line;
 bodies at most 4,096 bytes (6,144 for an epic); the whole result at most 512 KiB.
 Never include a token, key or authenticated URL

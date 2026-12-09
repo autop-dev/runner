@@ -61,6 +61,7 @@ _ITEM_KEYS = (
     "human",
     "size_upper_bound",
     "verification_minutes",
+    "assignees",
 )
 
 _OPEN = re.compile(r" {0,3}```[ \t]*json[ \t]*\r?")
@@ -70,6 +71,7 @@ _SPEC_PATH = re.compile(r"specs/([A-Za-z0-9_][A-Za-z0-9._-]*)/spec\.md")
 _ANCHOR = re.compile(r"user-story-[1-9][0-9]*")
 _ISSUE_REF = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]*")
 _BRANCH = re.compile(r"epic/[0-9]{3,}-[a-z0-9][a-z0-9-]*")
+_USER_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 # The body's `## Size budget` section up to the next heading, and its first
 # `upper bound <= N` (or the skill's `upper bound N`): the plane's reading.
 _BUDGET = re.compile(
@@ -377,6 +379,20 @@ def _item(i: int, raw: dict) -> dict:
         if not isinstance(raw["human"], bool):
             raise bad("human")
         item["human"] = raw["human"]
+    if "assignees" in raw:
+        assignees = raw["assignees"]
+        if (
+            not isinstance(assignees, list)
+            or len(assignees) > 10
+            or not all(
+                isinstance(login, str)
+                and _USER_LOGIN.fullmatch(login.removeprefix("@"))
+                and login.removeprefix("@") != "filer"
+                for login in assignees
+            )
+        ):
+            raise bad("bad_assignee")
+        item["assignees"] = assignees
     # Stories and standalone items; an epic's size fields are dropped, as the
     # plane ignores them.
     if item["kind"] != "epic":

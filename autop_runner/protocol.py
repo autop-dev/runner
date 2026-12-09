@@ -89,7 +89,9 @@ PROTOCOL_MIN = 16
 #      shares the number: both are optional fields an older 34 runner omits.
 # 35 — a runner's implementation hold accepts an open blocker labelled
 #      release-ready (control spec 098).
-PROTOCOL_MAX = 35
+# 36 — authoring_turn results may carry items[].assignees (control spec 099);
+#      not gated.
+PROTOCOL_MAX = 36
 SPEC_INPUTS = 12
 REPAIR_SPEC = 13
 APPROVAL_GATE = 14
