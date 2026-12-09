@@ -542,12 +542,18 @@ def main(args, gh: Gh | None = None) -> int:
             if args.no_assignee:
                 assignees = ()
             elif args.assignee:
-                assignees = tuple(login.removeprefix("@") for login in args.assignee)
-                if not all(_USER_LOGIN.fullmatch(login) for login in assignees):
+                if not all(
+                    _USER_LOGIN.fullmatch(login.removeprefix("@"))
+                    for login in args.assignee
+                ):
                     raise IssueError(
                         "--assignee must be a GitHub user login of 1-39 letters, "
                         "digits, or hyphens"
                     )
+                assignees = tuple(
+                    login if login == "@me" else login.removeprefix("@")
+                    for login in args.assignee
+                )
             body = (
                 sys.stdin.read()
                 if args.body_file == "-"

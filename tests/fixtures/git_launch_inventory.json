@@ -252,8 +252,8 @@
     "reason": "Non-Git agent-account signal helper."
   },
   "issues.py": {
-    "sha256": "b21b8783a4f13a2a49b326bfd4bd6f6532cb00be3161868eae837105af4ec260",
-    "reason": "Human gh issue API commands, no Git launcher."
+    "sha256": "5324ec3264e9bee2fba26ce1babb07ce9668b612a1026338329edc67da6d5add",
+    "reason": "Human gh issue API commands; validated assignees preserve @me for gh resolution, no Git launcher."
   },
   "load.py": {
     "sha256": "010ef613b52d8f0edb7e79c48a8c9a38ae939c669849296d58bff0d90f3fb356",

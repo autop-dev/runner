@@ -153,6 +153,24 @@ def test_add_assigns_me_by_default():
     assert create[create.index("--assignee") + 1] == "@me"
 
 
+@pytest.mark.parametrize(
+    ("logins", "expected"),
+    [(("@me",), "@me"), (("@me", "@carol"), "@me,carol"), (("me",), "me")],
+)
+def test_explicit_assignee_preserves_me_sentinel(
+    monkeypatch, tmp_path, logins, expected
+):
+    body = tmp_path / "body.md"
+    body.write_text("Issue body")
+    fake = FakeGh()
+    flags = [part for login in logins for part in ("--assignee", login)]
+
+    assert run_cli_add(monkeypatch, fake, body, *flags) == 0
+
+    (create,) = fake.find("issue", "create")
+    assert create[create.index("--assignee") + 1] == expected
+
+
 def test_assignee_flags_replace_or_drop_the_default(monkeypatch, tmp_path):
     body = tmp_path / "body.md"
     body.write_text("Issue body")
@@ -181,6 +199,7 @@ def test_assignee_flags_replace_or_drop_the_default(monkeypatch, tmp_path):
         ("--assignee", "acme/team"),
         ("--assignee", "bob-"),
         ("--assignee", "bob--carol"),
+        ("--assignee", "@@me"),
     ],
 )
 def test_exclusive_or_invalid_assignee_flags_refused_before_gh(

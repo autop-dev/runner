@@ -387,6 +387,7 @@ def _item(i: int, raw: dict) -> dict:
             or not all(
                 isinstance(login, str)
                 and _USER_LOGIN.fullmatch(login.removeprefix("@"))
+                and login.removeprefix("@") != "filer"
                 for login in assignees
             )
         ):

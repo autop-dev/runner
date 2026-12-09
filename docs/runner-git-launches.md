@@ -71,6 +71,8 @@ including conservative matches that do not launch processes today.
 The issue CLI's assignee flags only change the validated arguments passed to
 the person's existing `gh issue create` process in `issues.py`; `cli.py` still
 only parses and dispatches that command, and neither module launches Git.
+Explicit `@me` is preserved for `gh` to resolve; login validation still runs
+before dispatch and removes at most one leading `@`.
 
 ## Enforced review boundary
 
