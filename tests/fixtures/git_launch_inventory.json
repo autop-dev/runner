@@ -132,8 +132,8 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "18a48a4e0b808b0f5ad2321351f960a22ca3a3fbf89985105fecb8e8c2762457",
-    "reason": "Git delegates to inspected gitops/read_repos; the bounded provider --version probe is non-Git and agent work delegates to runtime."
+    "sha256": "c616aa8240e1d9940a576471920d12062dc3a04eaa3fc6cad3e7a9fad068a7f7",
+    "reason": "Git delegates to inspected gitops/read_repos; the provider --version probe uses agent isolation and isolation-aware timeout cleanup; refused jobs attach metadata without launching a provider."
   },
   "executor/pre_review_outcome.py": {
     "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",

@@ -285,7 +285,6 @@ def test_codex_effort_max_clamped_to_xhigh(
         CODEX_STREAM,
         effort="max",
     )
-    monkeypatch.setattr(pre_review, "_provider_cli_version", lambda *a: "codex 1")
     record = pre_review._custom_engine_record(
         FlowRoute.from_wire(
             {
@@ -294,9 +293,8 @@ def test_codex_effort_max_clamped_to_xhigh(
             }
         ),
         settings,
-        {"PATH": "/usr/bin"},
-        tmp_path,
         provider="codex",
+        cli_version="codex 1",
     )
 
     assert outcome.ok
@@ -316,7 +314,6 @@ def test_gemini_effort_ignored_and_reported(
         GEMINI_STREAM,
         effort="high",
     )
-    monkeypatch.setattr(pre_review, "_provider_cli_version", lambda *a: "gemini 1")
     record = pre_review._custom_engine_record(
         FlowRoute.from_wire(
             {
@@ -325,9 +322,8 @@ def test_gemini_effort_ignored_and_reported(
             }
         ),
         settings,
-        {"PATH": "/usr/bin"},
-        tmp_path,
         provider="gemini",
+        cli_version="gemini 1",
     )
 
     assert outcome.ok

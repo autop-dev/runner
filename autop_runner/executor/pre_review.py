@@ -39,6 +39,7 @@ import pathlib
 import subprocess
 import threading
 from collections.abc import Mapping
+from contextlib import suppress
 from typing import Any
 
 from autop_runner import gitenv
@@ -133,30 +134,37 @@ def _provider_cli_version(
     if not binary:
         return ""
     try:
-        result = subprocess.run(
+        proc = subprocess.Popen(
             [binary, "--version"],
             env=env,
             cwd=cwd,
-            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=min(10, settings.job_timeout_seconds),
-            check=False,
+            **settings.isolation.child_kwargs(),
         )
+        try:
+            stdout, _ = proc.communicate(timeout=min(10, settings.job_timeout_seconds))
+        except subprocess.TimeoutExpired:
+            with suppress(ProcessLookupError):
+                settings.isolation.kill_process(proc)
+            proc.communicate()
+            return ""
     except (OSError, subprocess.SubprocessError):
         return ""
-    if result.returncode:
+    if proc.returncode:
         return ""
-    lines = result.stdout.splitlines()
+    lines = stdout.splitlines()
     return lines[0].strip() if lines else ""
 
 
 def _custom_engine_record(
     route: FlowRoute,
     settings: RuntimeSettings,
-    env: Mapping[str, str],
-    cwd: pathlib.Path,
     *,
     provider: str | None = None,
+    cli_version: str = "",
 ) -> dict[str, str]:
     provider = provider or route.full.provider
     effort = route.full.effort or ""
@@ -178,7 +186,7 @@ def _custom_engine_record(
         "path": "custom",
         "effort": effort,
         "native": native,
-        "cli_version": _provider_cli_version(provider, settings, env, cwd),
+        "cli_version": cli_version,
         "reason": reason,
     }
 
@@ -790,10 +798,21 @@ def make_pre_review_executor(
 ):
     def execute(session: LeaseSession) -> Outcome:
         job, packet = session.job, session.packet
+        route = FlowRoute.from_wire(packet["route"])
+
+        def without_review(outcome: Outcome) -> Outcome:
+            # Refused jobs carry the configured engine without starting a CLI.
+            return dataclasses.replace(
+                outcome,
+                detail={
+                    **outcome.detail,
+                    "pre_review": {"engine": _custom_engine_record(route, settings)},
+                },
+            )
+
         repo, repo_dir, refused = clone_for(config, session)
         if refused is not None:
-            return refused
-        route = FlowRoute.from_wire(packet["route"])
+            return without_review(refused)
         sink = session.sink()
         engine_run = {"provider": route.full.provider}
         reviewer_sink = _EngineSink(sink, engine_run)
@@ -809,10 +828,10 @@ def make_pre_review_executor(
         ) as prepared:
             genv, reads, refused = prepared
             if refused is not None:
-                return refused
+                return without_review(refused)
             blocked = credential_check.preflight(session, repo_dir, genv)
             if blocked is not None:
-                return blocked
+                return without_review(blocked)
             reviewer = make_reviewer(
                 route,
                 settings,
@@ -856,14 +875,17 @@ def make_pre_review_executor(
                 block["engine"] = _custom_engine_record(
                     route,
                     settings,
-                    genv,
-                    repo_dir,
                     provider=engine_run["provider"],
+                    cli_version=_provider_cli_version(
+                        engine_run["provider"], settings, genv, repo_dir
+                    ),
                 )
             except gitops.WorktreeBusyError as exc:
                 # Local contention: hand the job back rather than publish a
                 # draft without its promised pre-review (the core re-queued).
-                return Outcome("abandoned", {"reason": str(exc)}, effect_free=True)
+                return without_review(
+                    Outcome("abandoned", {"reason": str(exc)}, effect_free=True)
+                )
         if block["result"] == "cancelled":
             return Outcome("failed", {"pre_review": block, "note": "cancelled"})
         if block["result"] == credential_check.CREDENTIAL_INVALID:
