@@ -37,6 +37,7 @@ import dataclasses
 import logging
 import pathlib
 import subprocess
+import tempfile
 import threading
 from collections.abc import Mapping
 from contextlib import suppress
@@ -47,6 +48,7 @@ from autop_runner.config import RunnerConfig
 from autop_runner.executor import (
     credential_check,
     gitops,
+    pre_review_builtin,
     provider_auth,
     publication,
     publication_push,
@@ -86,7 +88,16 @@ from autop_runner.executor.prompts import (
     with_contract,
 )
 from autop_runner.executor.publication import bounded_diagnostic
-from autop_runner.executor.review import make_reviewer
+from autop_runner.executor.review import (
+    environment_paragraph,
+    make_reviewer,
+    stage_review_spec,
+)
+from autop_runner.executor.review_checkout import (
+    CheckoutFailed,
+    HeadMoved,
+    head_checkout,
+)
 from autop_runner.executor.routing import (
     AgentConfig,
     FlowRoute,
@@ -99,6 +110,7 @@ from autop_runner.executor.routing import (
 from autop_runner.executor.runtime import run_agent
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.executor.transport import implement_test_gate_timeout_seconds
+from autop_runner.tools import review_bash_guard
 from autop_runner.worker import LeaseSession, Outcome
 
 log = logging.getLogger("autop.runner.pre_review")
@@ -532,6 +544,7 @@ def compute_pre_review(
     input_max_chars: int = rcov.REVIEW_INPUT_MAX_CHARS,
     startup: rt.StartupRetry = rt.DEFAULT_STARTUP,
     log_line=lambda _line: None,
+    prepared_review: tuple[RunOutcome, bool] | None = None,
 ) -> dict[str, Any]:
     """The core's pre_review from the diff read to the publish decision; the
     returned dict is the plane's `pre_review` outcome block.
@@ -575,18 +588,25 @@ def compute_pre_review(
         return fail_open("could not resolve PR branch")
     if rd.pr_head_sha(repo, pr, env=env) != sha:
         return fail_open("the PR head changed before the pre-review started")
-    context = rd.build_context(repo, pr, env=env)
-    if context is None:
-        return fail_open("could not fetch PR diff")
-    if rd.pr_head_sha(repo, pr, env=env) != sha:
-        return fail_open("the PR head changed while the diff was read")
-    for block in packet.get("anchors") or ():
-        context = rubric.with_spec_block(context, str(block))
-    chunks, oversized, why = _pre_review_chunks(packet, context, input_max_chars)
-    if chunks is None:
-        return fail_open(why)
     results: list[tuple[str, str]] = []
-    for index, chunk in enumerate(chunks, start=1):
+    truncated = False
+    oversized: tuple[str, ...] = ()
+    if prepared_review is not None:
+        prepared, truncated = prepared_review
+        healthy = True
+        results.append(rd.parse_verdict(prepared.result, strict=True))
+    else:
+        context = rd.build_context(repo, pr, env=env)
+        if context is None:
+            return fail_open("could not fetch PR diff")
+        if rd.pr_head_sha(repo, pr, env=env) != sha:
+            return fail_open("the PR head changed while the diff was read")
+        for anchor in packet.get("anchors") or ():
+            context = rubric.with_spec_block(context, str(anchor))
+        chunks, oversized, why = _pre_review_chunks(packet, context, input_max_chars)
+        if chunks is None:
+            return fail_open(why)
+    for index, chunk in enumerate(chunks if prepared_review is None else (), start=1):
 
         def call(text: str = chunk.context) -> RunOutcome:
             value = review(text, kind="pre_review")
@@ -645,6 +665,8 @@ def compute_pre_review(
             for index, (_v, chunk_body) in enumerate(results, start=1)
             if chunk_body
         )
+    if truncated:
+        verdict = "REQUEST_CHANGES"
     blockers = rubric.blocking_only(body)
     out: dict[str, Any] = {
         **base,
@@ -654,6 +676,13 @@ def compute_pre_review(
         "body": body,
         "blockers": bool(blockers),
     }
+    if prepared_review is not None:
+        out["invocations"] = 1
+    if truncated:
+        out["coverage"] = {
+            "partial": True,
+            "reason": "built-in verdict context truncated",
+        }
     if oversized:
         out["unreviewed_oversized"] = list(oversized)
     if not blockers:
@@ -861,6 +890,66 @@ def make_pre_review_executor(
                 else None,
             )
             try:
+                prepared_review = None
+                engine_reason = None
+                engine_path = "custom"
+                if settings.pre_review_builtin and route.full.provider == "claude":
+                    with tempfile.TemporaryDirectory(
+                        prefix="autop-pre-review-spec-"
+                    ) as spec_root:
+                        spec_dir = stage_review_spec(
+                            pathlib.Path(spec_root), packet, sink
+                        )
+                        review_env = {
+                            **genv,
+                            review_bash_guard.REPO_ENV: repo,
+                            **(
+                                {review_bash_guard.SPEC_DIR_ENV: str(spec_dir)}
+                                if spec_dir is not None
+                                else {}
+                            ),
+                        }
+                        try:
+                            with head_checkout(
+                                config,
+                                session,
+                                repo,
+                                pr,
+                                str(packet["pr"]["head_sha"]).lower(),
+                                review_env,
+                                str(packet["pr"].get("base") or ""),
+                            ) as checkout:
+                                if checkout is None:
+                                    engine_reason = "no local clone for built-in review"
+                                else:
+                                    built = pre_review_builtin.run_builtin(
+                                        route,
+                                        settings,
+                                        checkout.path,
+                                        packet,
+                                        env=review_env,
+                                        sink=reviewer_sink,
+                                        evidence_key=job["job_id"],
+                                        cancel=session.abort,
+                                        environment=environment_paragraph(
+                                            checkout.sha, checkout.path, spec_dir
+                                        ),
+                                        append=(packet.get("prompt_append") or "")
+                                        + read_repos_section(reads),
+                                    )
+                                    if built.run is not None:
+                                        prepared_review = (built.run, built.truncated)
+                                        engine_path = "session"
+                                    else:
+                                        engine_reason = built.reason
+                        except HeadMoved:
+                            engine_reason = "PR head moved during built-in checkout"
+                        except CheckoutFailed as exc:
+                            engine_reason = (
+                                f"review checkout failed: {exc.step}: {exc.reason}"
+                            )
+                elif settings.pre_review_builtin:
+                    engine_reason = "built-in session path requires Claude"
                 block = compute_pre_review(
                     packet,
                     repo,
@@ -871,8 +960,9 @@ def make_pre_review_executor(
                     input_max_chars=settings.review_input_max_chars,
                     startup=settings.review_startup,
                     log_line=sink.activity,
+                    prepared_review=prepared_review,
                 )
-                block["engine"] = _custom_engine_record(
+                engine = _custom_engine_record(
                     route,
                     settings,
                     provider=engine_run["provider"],
@@ -880,6 +970,10 @@ def make_pre_review_executor(
                         engine_run["provider"], settings, genv, repo_dir
                     ),
                 )
+                if engine_reason is not None:
+                    engine["reason"] = bounded_diagnostic(engine_reason, 500)
+                engine["path"] = engine_path
+                block["engine"] = engine
             except gitops.WorktreeBusyError as exc:
                 # Local contention: hand the job back rather than publish a
                 # draft without its promised pre-review (the core re-queued).

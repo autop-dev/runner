@@ -811,6 +811,7 @@ def test_pre_review_early_exit_has_engine_without_provider(
     monkeypatch.setattr(
         prv, "compute_pre_review", busy if stage == "busy" else unexpected
     )
+    monkeypatch.setattr(prv, "head_checkout", lambda *a, **k: nullcontext(None))
 
     outcome = prv.make_pre_review_executor(None, settings)(session)
 
@@ -1313,6 +1314,7 @@ def test_pre_review_outcome_has_engine_record(
     _git(seed, *ident, "commit", "-qm", "feat: a")
     _git(seed, "push", "-q", "origin", "feat/issue-7")
     head = _git(seed, "rev-parse", "HEAD")
+    _git(origin, "update-ref", "refs/pull/12/head", head)
     ws = tmp_path / "ws"
     ws.mkdir()
     clone = ws / "app"
@@ -1377,7 +1379,7 @@ def test_pre_review_outcome_has_engine_record(
     assert block["result"] == "verdict" and block["verdict"] == "REQUEST_CHANGES"
     assert block["head_sha"] == head and block["note"] == "fix run completed"
     assert block["engine"] == {
-        "path": "custom",
+        "path": "session",
         "effort": "max",
         "native": "max",
         "cli_version": "claude test 1.0",
@@ -1385,9 +1387,10 @@ def test_pre_review_outcome_has_engine_record(
     }
     pushed = _git(origin, "rev-parse", "feat/issue-7")
     assert pushed != head and block["fix"]["pushed_sha"] == pushed
-    # The review ran in scratch; the repair ran in the PR branch's worktree.
-    assert "autop-review-" in (logs / "cwd-0.txt").read_text()
-    assert (logs / "cwd-1.txt").read_text().endswith("app--feat-issue-7")
+    # Both built-in turns share the read-only head checkout; repair is separate.
+    assert "app--review-" in (logs / "cwd-0.txt").read_text()
+    assert (logs / "cwd-1.txt").read_text() == (logs / "cwd-0.txt").read_text()
+    assert (logs / "cwd-2.txt").read_text().endswith("app--feat-issue-7")
     calls = json.loads((tmp_path / "gh.json").read_text())
     assert calls and all(c["token"].startswith("ghs_jobtoken") for c in calls)
 

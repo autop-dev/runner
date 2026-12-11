@@ -115,6 +115,7 @@ def head_checkout(
     pr: int,
     head_sha: str,
     env: Mapping[str, str],
+    base: str = "",
 ) -> Iterator[HeadCheckout | None]:
     """Yield a detached checkout at ``head_sha``, or the inline-only fallback."""
     clone = config.clone_of(repo)
@@ -168,6 +169,18 @@ def head_checkout(
             )
             if verified.returncode or verified.stdout.strip().lower() != head_sha:
                 raise HeadMoved
+            if base:
+                fetched_base = _git(
+                    clone,
+                    env,
+                    "fetch",
+                    "-q",
+                    "origin",
+                    f"+refs/heads/{base}:refs/remotes/origin/{base}",
+                    timeout=CLONE_TIMEOUT,
+                )
+                if fetched_base.returncode:
+                    raise CheckoutFailed("base fetch", _reason(fetched_base))
             try:
                 added = _git(
                     clone,
