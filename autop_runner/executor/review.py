@@ -164,6 +164,28 @@ def reviewer_prompt(
     return f"{head}\n\n{context}"
 
 
+# control C100 (atc#27): the reviewer read concurrency regressions it could
+# not run, and its final verdict found a test that crashed on first run, after
+# the repair rounds were spent. A review checkout is disposable (removed with
+# `worktree remove --force`), so a local environment created in it leaves
+# nothing behind. Only the changed test files: each command is capped below
+# the stall window (R048) and the turn budget is small.
+TEST_RUN_PARAGRAPH = (
+    "When the diff adds or changes tests, run those test files once before "
+    "your verdict. This checkout is disposable: you may create the repository's "
+    "local environment in it exactly as its AGENTS.md gates describe (for "
+    "example `.venv`), but never edit tracked files. Run only the changed test "
+    "files, not the full suite, each as one direct foreground command through "
+    "`autop-tool-output`; each command is stopped after a few minutes. Tests "
+    "that need a service the environment does not provide (for example a "
+    "database URL that is not set) skip; that is not a failure. A changed test "
+    "that fails or crashes on this head is a BLOCKING finding: quote the command "
+    "and the error. If the environment cannot be prepared, say so in one SHOULD "
+    "finding and review from the code; never block only because tests could "
+    "not run. List what you ran and its result."
+)
+
+
 def environment_paragraph(
     head_sha: str,
     checkout_path: pathlib.Path | None,
@@ -182,9 +204,10 @@ def environment_paragraph(
             "are reviewing. Read files locally when a changed line references "
             "something outside the diff. Do not fetch repository content over the "
             "network (`gh api` contents, trees, compare): the checkout already holds "
-            "it, and GitHub reads stay limited to this repository. Never modify, "
-            "commit or push anything."
+            "it, and GitHub reads stay limited to this repository. Never modify "
+            "tracked files, commit or push anything."
         )
+        return f"{where}\n\n{TEST_RUN_PARAGRAPH}\n\n{spec_paragraph(spec_dir)}"
     return f"{where}\n\n{spec_paragraph(spec_dir)}"
 
 
