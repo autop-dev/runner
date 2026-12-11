@@ -360,6 +360,26 @@ project's resources. Preview the same pass with `autop runner clean --dry-run`
   -f runner`; direct host `~/Library/Logs/autop-runner.log` on macOS or
   `journalctl --user -u autop-runner` on Linux.
 
+## Optional: a test PostgreSQL for jobs
+
+Repositories whose store tests need a database (atc reads
+`ATC_TEST_DATABASE_URL` and otherwise skips them) can have those tests run by
+the coder before it pushes, rather than only in CI. Container mode only:
+
+```sh
+cp deploy/compose.testdb.yml ~/autop/runner-host/compose.override.yml
+docker compose -f ~/autop/runner-host/compose.yml \
+  -f ~/autop/runner-host/compose.override.yml up -d
+```
+
+This adds a `test-postgres` service with tmpfs storage on an internal network
+that only the runner joins: no published port, no outbound route, fixed
+non-secret credentials. Jobs inherit the variable through the runner's
+environment. Setup, upgrades and rollbacks keep loading the sibling
+`compose.override.yml`. To remove it, delete the file and run `up -d
+--remove-orphans`. Never point the variable at a database holding real data:
+test suites drop and rebuild their schema.
+
 ## Appendix: manual install
 
 The one-liner does all of this; this appendix is the manual path. Follow it

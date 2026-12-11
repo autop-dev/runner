@@ -284,7 +284,7 @@
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "setup/container.py": {
-    "sha256": "a352c4de7c51e043ff2791b06ca1e64496d1b276ab0a629bab5a584a6e996028",
+    "sha256": "f1dbf5dd3b8e8456de59655d65f175891e0c094adc4b7a3e234f31e42a3c7a5b",
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "setup/engine.py": {
