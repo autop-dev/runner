@@ -593,6 +593,20 @@ def compute_pre_review(
     oversized: tuple[str, ...] = ()
     if prepared_review is not None:
         prepared, truncated = prepared_review
+        if not prepared.ok:
+            detail = rd.reviewer_failure_detail(
+                prepared,
+                prepared.result,
+                cap=int(full.get("max_turns") or 0),
+                flow="pre-review",
+            )
+            return fail_open(
+                f"reviewer failed: {detail}",
+                retryable_no_output=rd.reviewer_exhausted_without_output(
+                    prepared, prepared.result
+                ),
+                run=prepared,
+            )
         healthy = True
         results.append(rd.parse_verdict(prepared.result, strict=True))
     else:
@@ -922,26 +936,39 @@ def make_pre_review_executor(
                                 if checkout is None:
                                     engine_reason = "no local clone for built-in review"
                                 else:
-                                    built = pre_review_builtin.run_builtin(
-                                        route,
-                                        settings,
-                                        checkout.path,
-                                        packet,
-                                        env=review_env,
-                                        sink=reviewer_sink,
-                                        evidence_key=job["job_id"],
-                                        cancel=session.abort,
-                                        environment=environment_paragraph(
-                                            checkout.sha, checkout.path, spec_dir
-                                        ),
-                                        append=(packet.get("prompt_append") or "")
-                                        + read_repos_section(reads),
+                                    review_context = rd.build_context(
+                                        repo, pr, env=genv
                                     )
-                                    if built.run is not None:
-                                        prepared_review = (built.run, built.truncated)
-                                        engine_path = "session"
+                                    if review_context is None:
+                                        engine_reason = (
+                                            "could not fetch PR context for built-in "
+                                            "review"
+                                        )
                                     else:
-                                        engine_reason = built.reason
+                                        built = pre_review_builtin.run_builtin(
+                                            route,
+                                            settings,
+                                            checkout.path,
+                                            packet,
+                                            env=review_env,
+                                            sink=reviewer_sink,
+                                            evidence_key=job["job_id"],
+                                            cancel=session.abort,
+                                            environment=environment_paragraph(
+                                                checkout.sha, checkout.path, spec_dir
+                                            ),
+                                            append=(packet.get("prompt_append") or "")
+                                            + read_repos_section(reads),
+                                            review_context=review_context,
+                                        )
+                                        if built.run is not None:
+                                            prepared_review = (
+                                                built.run,
+                                                built.truncated,
+                                            )
+                                            engine_path = "session"
+                                        else:
+                                            engine_reason = built.reason
                         except HeadMoved:
                             engine_reason = "PR head moved during built-in checkout"
                         except CheckoutFailed as exc:

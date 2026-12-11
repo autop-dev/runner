@@ -132,11 +132,11 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "a933d3d4ed89cce3b9ef18913803e6df86b51aa34528b1ddb1ee702bd3591e2e",
+    "sha256": "414c0b89591721c83d6d9a536c9dd46d083ff96075ac07d681c6e70146093d13",
     "reason": "Git delegates to inspected gitops/read_repos; provider version and built-in turns use agent isolation and the runtime review guard; refused jobs attach metadata without launching a provider."
   },
   "executor/pre_review_builtin.py": {
-    "sha256": "04aa33f8255e431145498627d8a176d6b76cfe686d0de12b713d875a2818ddef",
+    "sha256": "b6a3adf93c61706a6273b8c8552ddafc5cd8fc6d62ecd7caa62bd3e3425da610",
     "reason": "Provider turns delegate to the existing isolated runtime with review_only guards; no runner Git or independent subprocess is launched."
   },
   "executor/pre_review_outcome.py": {

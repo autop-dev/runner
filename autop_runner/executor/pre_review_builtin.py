@@ -17,7 +17,11 @@ from autop_runner.executor.review import (
     PRE_REVIEW_INSTRUCTIONS,
     budget_paragraph,
 )
-from autop_runner.executor.routing import FlowRoute, reclassified
+from autop_runner.executor.routing import (
+    FlowRoute,
+    provider_exhaustion_reason,
+    reclassified,
+)
 from autop_runner.executor.runtime import resume_session_args, run_agent
 from autop_runner.executor.settings import RuntimeSettings
 
@@ -42,11 +46,22 @@ class BuiltinResult:
 
 
 def _prompt_parts(
-    packet: Mapping[str, Any], append: str, cap: int
+    packet: Mapping[str, Any], append: str, cap: int, review_context: str
 ) -> tuple[str, str, str]:
     instructions = PRE_REVIEW_INSTRUCTIONS.removesuffix("\n\n" + rubric.RUBRIC)
     instructions = instructions.replace(_READ_ONLY_SENTENCE, "").strip()
     anchors = "\n\n".join(str(value) for value in packet.get("anchors") or () if value)
+    pr_context, marker, _diff = review_context.rpartition("\n=== DIFF ===\n")
+    if not marker:
+        pr_context = review_context
+    context = "\n\n".join(
+        value
+        for value in (
+            anchors,
+            f"=== DRAFT PR ===\n{pr_context}" if pr_context else "",
+        )
+        if value
+    )
     skipped = tuple(str(value) for value in packet.get("skip_files") or () if value)
     skip_text = (
         "Drop every finding whose repository-relative path matches review.skip_files: "
@@ -69,14 +84,18 @@ def _prompt_parts(
         + (f"\n\n{append}" if append else "")
         + f"\n\n{rubric.RUBRIC}\n\n{budget_paragraph(cap)}"
     )
-    return prefix, anchors, suffix
+    return prefix, context, suffix
 
 
 def builtin_verdict_prompt(
-    packet: Mapping[str, Any], append: str, cap: int, max_chars: int
+    packet: Mapping[str, Any],
+    append: str,
+    cap: int,
+    max_chars: int,
+    review_context: str,
 ) -> tuple[str, bool]:
     """Build one bounded verdict turn while retaining its output contract."""
-    prefix, context, suffix = _prompt_parts(packet, append, cap)
+    prefix, context, suffix = _prompt_parts(packet, append, cap, review_context)
     fixed = rcov.input_units(prefix + suffix)
     clipped = rcov.clip_input_units(context, max(0, max_chars - fixed))
     prompt = prefix + clipped + suffix
@@ -109,6 +128,7 @@ def run_builtin(
     cancel,
     environment: str,
     append: str,
+    review_context: str,
 ) -> BuiltinResult:
     """Run `/code-review`, then resume its session for Autop's verdict."""
     cfg, effort = route.full, route.full.effort or "high"
@@ -149,12 +169,18 @@ def run_builtin(
         "claude",
     )
     if not turn1.ok:
+        if provider_exhaustion_reason(turn1):
+            return BuiltinResult(run=turn1)
         return BuiltinResult(reason=f"built-in turn 1 failed: {turn1.headline()}")
     if not turn1.session_id:
         return BuiltinResult(reason="built-in turn 1 returned no session")
 
     prompt, truncated = builtin_verdict_prompt(
-        packet, append, cfg.max_turns, settings.review_input_max_chars
+        packet,
+        append,
+        cfg.max_turns,
+        settings.review_input_max_chars,
+        review_context,
     )
     resume = resume_session_args(list(cfg.extra_args), turn1.session_id)
 
@@ -172,10 +198,14 @@ def run_builtin(
 
     turn2 = verdict(prompt)
     if not turn2.ok:
+        if provider_exhaustion_reason(turn2):
+            return BuiltinResult(run=turn2, truncated=truncated)
         return BuiltinResult(reason=f"built-in verdict turn failed: {turn2.headline()}")
     if not rd.has_strict_first_line_verdict(turn2.result):
         turn2 = verdict(prompt + _REFORMAT_RETRY)
         if not turn2.ok:
+            if provider_exhaustion_reason(turn2):
+                return BuiltinResult(run=turn2, truncated=truncated)
             return BuiltinResult(
                 reason=f"built-in verdict reformat failed: {turn2.headline()}"
             )

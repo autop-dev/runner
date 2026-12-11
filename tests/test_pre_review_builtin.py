@@ -47,6 +47,19 @@ PACKET = {
     ],
     "skip_files": ["generated/*"],
 }
+DRAFT_CONTEXT = """PR #13 in autop-dev/runner
+
+Built-in pre-review summary
+
+<!-- autop-compliance -->
+| Requirement | Evidence | Status |
+|---|---|---|
+| US3-S2 | `test_turn2_resumes_session_with_spec_scope_and_rubric` | PASS |
+<!-- /autop-compliance -->
+
+=== DIFF ===
+diff --git a/app.py b/app.py
+"""
 
 FAKE_CLAUDE = r"""#!{python}
 import json, os, pathlib, sys
@@ -114,6 +127,7 @@ def fake_claude(tmp_path, monkeypatch):
             cancel=threading.Event(),
             environment="read-only checkout environment paragraph",
             append=append,
+            review_context=DRAFT_CONTEXT,
         )
         calls = json.loads(log.read_text())
         log.unlink()
@@ -159,6 +173,8 @@ def test_turn2_resumes_session_with_spec_scope_and_rubric(fake_claude):
     for expected in (
         "=== SPEC ===",
         "=== REVIEW SCOPE ===",
+        "Built-in pre-review summary",
+        "| US3-S2 | `test_turn2_resumes_session_with_spec_scope_and_rubric` | PASS |",
         "compliance table",
         "acceptance scenario has a test",
         "review.skip_files",
@@ -166,6 +182,80 @@ def test_turn2_resumes_session_with_spec_scope_and_rubric(fake_claude):
         "BLOCKING =",
     ):
         assert expected in second["prompt"]
+    assert "diff --git" not in second["prompt"]
+
+
+@pytest.mark.parametrize("exhausted_turn", [1, 2])
+def test_provider_exhaustion_does_not_launch_custom_review(
+    monkeypatch, tmp_path, exhausted_turn
+):
+    exhausted = RunOutcome(
+        False,
+        "",
+        subtype="error_during_execution",
+        terminal_reason="rate limit exceeded",
+        provider_retry_at=1_800_000_000,
+    )
+    outcomes = [exhausted]
+    if exhausted_turn == 2:
+        outcomes.insert(
+            0,
+            RunOutcome(True, "important: inspect app.py", session_id="session-13"),
+        )
+    calls = []
+
+    def run_agent(*args, **kwargs):
+        calls.append((args, kwargs))
+        return outcomes.pop(0)
+
+    monkeypatch.setattr(built, "run_agent", run_agent)
+    result = built.run_builtin(
+        FlowRoute.from_wire(ROUTE),
+        RuntimeSettings(state_dir=tmp_path / "state"),
+        tmp_path,
+        PACKET,
+        env={},
+        sink=None,
+        evidence_key="job-13",
+        cancel=threading.Event(),
+        environment="read-only checkout environment paragraph",
+        append="project append",
+        review_context=DRAFT_CONTEXT,
+    )
+
+    assert result.run is exhausted
+    assert result.reason == ""
+    assert len(calls) == exhausted_turn
+
+    monkeypatch.setattr(prv.rd, "pr_head_sha", lambda *args, **kwargs: SHA)
+    repair = prv.RepairContext(
+        repo="o/r",
+        pr=13,
+        branch="feat/issue-13",
+        repo_dir=tmp_path,
+        env={},
+        settings=RuntimeSettings(state_dir=tmp_path / "state"),
+        route=FlowRoute.from_wire(
+            {
+                "flow": "implement",
+                "full": {"provider": "claude", "model": "opus"},
+            }
+        ),
+        conventions=prv.Conventions(),
+        coder_bot="autop-coder[bot]",
+    )
+    block = prv.compute_pre_review(
+        PACKET,
+        "o/r",
+        review=lambda *args, **kwargs: pytest.fail("custom reviewer ran"),
+        repair=repair,
+        env={},
+        prepared_review=(result.run, result.truncated),
+    )
+
+    assert block["result"] == "fail_open"
+    assert block["reviewer_healthy"] is False
+    assert block["run"]["provider_retry_at"] == 1_800_000_000
 
 
 def test_reformat_retry_resumes_session(fake_claude):
