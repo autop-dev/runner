@@ -316,7 +316,7 @@ def test_events_are_delivered_while_the_job_is_still_running():
     assert seen_mid_job.is_set()  # flushed by the heartbeat tick, not at the end
 
 
-def test_protocol_bounds_are_16_to_36():
+def test_protocol_bounds_are_16_to_37():
     """Spec 027 S2.4 (FR-007, FR-012): the claim reply carries `git_identity`
     from 16, so the runner neither offers nor accepts anything below it; 18
     adds the register's runtime_auth (spec 029), 19 the `project_audit` kind
@@ -326,11 +326,12 @@ def test_protocol_bounds_are_16_to_36():
     30 pre-review coverage fields (spec 077), 31 direct epic implement packets
     (spec 078), 32 pinned review specs, 33 read-only sibling repositories
     (spec 079), 34 guard refusals (spec 086) with the mobile runner's tools
-    (spec 087 US5), 35 release-ready blockers (control spec 098), and 36
-    authoring proposal item assignees (control spec 099)."""
+    (spec 087 US5), 35 release-ready blockers (control spec 098), 36 authoring
+    proposal item assignees (control spec 099), and 37 universal pre-review
+    effort (control spec 101)."""
     from autop_runner.protocol import PROTOCOL_MIN
 
-    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 36)
+    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 37)
 
 
 @pytest.mark.parametrize(("version", "present"), [(33, False), (34, True)])

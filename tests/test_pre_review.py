@@ -630,6 +630,33 @@ def _flow(reads, tmp_path, review, **packet):
     )
 
 
+def test_switch_off_reports_disabled_on_runner(monkeypatch, tmp_path):
+    monkeypatch.setattr(prv, "_provider_cli_version", lambda *a: "claude 1")
+    settings = RuntimeSettings.from_env(
+        {
+            "AUTOP_STATE": str(tmp_path / "state"),
+            "AUTOP_PRE_REVIEW_BUILTIN": "0",
+        }
+    )
+
+    record = prv._custom_engine_record(
+        FlowRoute.from_wire(
+            {
+                "flow": "pre_review",
+                "full": {"provider": "claude", "model": "m", "effort": "high"},
+            }
+        ),
+        settings,
+        {},
+        tmp_path,
+    )
+
+    assert RuntimeSettings.from_env({}).pre_review_builtin is True
+    assert settings.pre_review_builtin is False
+    assert record["path"] == "custom"
+    assert record["reason"] == "disabled on runner"
+
+
 def _diff(path: str, body: str) -> str:
     return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{body}\n"
 
@@ -1022,6 +1049,9 @@ def test_a_retryable_repair_reports_fix_retryable(reads, tmp_path, monkeypatch):
 
 FAKE_AGENT = r"""#!{python}
 import json, os, pathlib, subprocess, sys
+if sys.argv[1:] == ["--version"]:
+    print("claude test 1.0")
+    raise SystemExit(0)
 prompt = sys.stdin.read()
 log = pathlib.Path(os.environ["LOG_DIR"])
 n = len(list(log.glob("prompt-*.txt")))
@@ -1088,7 +1118,7 @@ def _script(path: pathlib.Path, body: str) -> pathlib.Path:
     return path
 
 
-def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
+def test_pre_review_outcome_has_engine_record(
     tmp_path, monkeypatch, fixture_file_transport
 ):
     monkeypatch.setattr(publication, "PR_INDEXING_ATTEMPTS", 1)
@@ -1142,7 +1172,10 @@ def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
         kind="pre_review",
         repo={"id": 1, "full_name": "acme/app"},
         pr={"number": 12, "head_sha": head, "branch": "feat/issue-7", "base": "main"},
-        route={"flow": "pre_review", "full": {"provider": "claude", "model": "sonnet"}},
+        route={
+            "flow": "pre_review",
+            "full": {"provider": "claude", "model": "sonnet", "effort": "max"},
+        },
         fix_route=IMPLEMENT,
         anchors=[],
         files=["a.py"],
@@ -1167,6 +1200,13 @@ def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
     block = report["outcome"]["pre_review"]
     assert block["result"] == "verdict" and block["verdict"] == "REQUEST_CHANGES"
     assert block["head_sha"] == head and block["note"] == "fix run completed"
+    assert block["engine"] == {
+        "path": "custom",
+        "effort": "max",
+        "native": "max",
+        "cli_version": "claude test 1.0",
+        "reason": "",
+    }
     pushed = _git(origin, "rev-parse", "feat/issue-7")
     assert pushed != head and block["fix"]["pushed_sha"] == pushed
     # The review ran in scratch; the repair ran in the PR branch's worktree.

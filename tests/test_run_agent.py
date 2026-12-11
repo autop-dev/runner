@@ -912,6 +912,37 @@ def test_claude_delivers_utf8_prompt_on_closed_stdin_not_argv(
     assert spawned["cmd"][:2] == [settings.claude_bin, "-p"]
 
 
+def test_claude_pre_review_effort_max_argv(claude_popen, settings, tmp_path):
+    spawned = claude_popen(stdout=_SUCCESS_EVENT)
+    outcome = run(
+        settings,
+        tmp_path,
+        effort="max",
+        thinking_tokens=32_000,
+        env={**ENV, "MAX_THINKING_TOKENS": "inherited"},
+        flow="pre_review",
+    )
+
+    assert outcome.ok
+    effort = spawned["cmd"].index("--effort")
+    assert spawned["cmd"][effort : effort + 2] == ["--effort", "max"]
+    assert "MAX_THINKING_TOKENS" not in spawned["env"]
+
+
+def test_pr_review_claude_argv_has_no_effort(claude_popen, settings, tmp_path):
+    spawned = claude_popen(stdout=_SUCCESS_EVENT)
+    outcome = run(
+        settings,
+        tmp_path,
+        thinking_tokens=32_000,
+        flow="pr_review",
+    )
+
+    assert outcome.ok
+    assert "--effort" not in spawned["cmd"]
+    assert spawned["env"]["MAX_THINKING_TOKENS"] == "32000"
+
+
 def test_claude_waits_for_its_session_registration_before_starting(
     registered_session_popen, settings, tmp_path
 ):

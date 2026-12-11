@@ -36,6 +36,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import pathlib
+import subprocess
 import threading
 from collections.abc import Mapping
 from typing import Any
@@ -50,6 +51,7 @@ from autop_runner.executor import (
     publication_push,
     read_repos,
     rubric,
+    runtime_prep,
     spec_inputs,
 )
 from autop_runner.executor import review_coverage as rcov
@@ -99,6 +101,86 @@ from autop_runner.executor.transport import implement_test_gate_timeout_seconds
 from autop_runner.worker import LeaseSession, Outcome
 
 log = logging.getLogger("autop.runner.pre_review")
+
+
+class _EngineSink:
+    """Pass through telemetry while remembering the provider that actually ran."""
+
+    def __init__(self, inner, captured: dict[str, str]):
+        self.inner, self.captured = inner, captured
+
+    def update(self, **fields: Any) -> None:
+        if fields.get("final_provider"):
+            self.captured["provider"] = str(fields["final_provider"])
+        self.inner.update(**fields)
+
+    def activity(self, line: str) -> None:
+        self.inner.activity(line)
+
+
+def _provider_cli_version(
+    provider: str,
+    settings: RuntimeSettings,
+    env: Mapping[str, str],
+    cwd: pathlib.Path,
+) -> str:
+    """The provider CLI's first version line, or empty best-effort evidence."""
+    binary = (
+        settings.claude_bin
+        if provider == "claude"
+        else runtime_prep.resolve_agent_bin(settings, provider, dict(env))
+    )
+    if not binary:
+        return ""
+    try:
+        result = subprocess.run(
+            [binary, "--version"],
+            env=env,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=min(10, settings.job_timeout_seconds),
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if result.returncode:
+        return ""
+    lines = result.stdout.splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def _custom_engine_record(
+    route: FlowRoute,
+    settings: RuntimeSettings,
+    env: Mapping[str, str],
+    cwd: pathlib.Path,
+    *,
+    provider: str | None = None,
+) -> dict[str, str]:
+    provider = provider or route.full.provider
+    effort = route.full.effort or ""
+    native = (
+        "ignored"
+        if provider == "gemini"
+        else "xhigh"
+        if provider == "codex" and effort == "max"
+        else effort
+    )
+    reason = ""
+    if not settings.pre_review_builtin:
+        reason = "disabled on runner"
+    elif provider == "gemini" and effort:
+        reason = "effort unsupported by provider"
+    elif provider == "codex" and effort == "max":
+        reason = "max clamped to xhigh"
+    return {
+        "path": "custom",
+        "effort": effort,
+        "native": native,
+        "cli_version": _provider_cli_version(provider, settings, env, cwd),
+        "reason": reason,
+    }
 
 
 # ── the repair run ───────────────────────────────────────────────────────────
@@ -713,6 +795,8 @@ def make_pre_review_executor(
             return refused
         route = FlowRoute.from_wire(packet["route"])
         sink = session.sink()
+        engine_run = {"provider": route.full.provider}
+        reviewer_sink = _EngineSink(sink, engine_run)
         pr = int(packet["pr"]["number"])
         branch = str(packet["pr"].get("branch") or "")
         sink.update(sha=str(packet["pr"]["head_sha"]), last_action="pre-reviewing")
@@ -733,7 +817,7 @@ def make_pre_review_executor(
                 route,
                 settings,
                 env=genv,
-                sink=sink,
+                sink=reviewer_sink,
                 evidence_key=job["job_id"],
                 cancel=session.abort,
                 append=(packet.get("prompt_append") or "") + read_repos_section(reads),
@@ -768,6 +852,13 @@ def make_pre_review_executor(
                     input_max_chars=settings.review_input_max_chars,
                     startup=settings.review_startup,
                     log_line=sink.activity,
+                )
+                block["engine"] = _custom_engine_record(
+                    route,
+                    settings,
+                    genv,
+                    repo_dir,
+                    provider=engine_run["provider"],
                 )
             except gitops.WorktreeBusyError as exc:
                 # Local contention: hand the job back rather than publish a

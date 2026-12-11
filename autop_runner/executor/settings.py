@@ -107,6 +107,9 @@ class RuntimeSettings:
     # ceiling and its one retry's backoff (clamped to 60 s when used).
     review_runtime_startup_max_seconds: int = 10
     review_runtime_startup_retry_backoff_seconds: int = 3
+    # Emergency opt-out for the built-in pre-review path. US2 records the
+    # switch while retaining the custom path; later stories consult it.
+    pre_review_builtin: bool = True
     # Spec 306 / D94: a worktree untouched this long, with no live job, is
     # stalled — removed when everything in it is on GitHub, preserved to an
     # `attempt-preserve/…` branch first when it is not.
@@ -180,6 +183,7 @@ class RuntimeSettings:
             review_runtime_startup_retry_backoff_seconds=_int(
                 env, "AUTOP_REVIEW_RUNTIME_STARTUP_RETRY_BACKOFF_SECONDS", 3
             ),
+            pre_review_builtin=env.get("AUTOP_PRE_REVIEW_BUILTIN", "") != "0",
             reap_idle_days=_int(env, "AUTOP_REAP_IDLE_DAYS", 7, minimum=1),
             agent_probe_interval_seconds=_clamped(
                 env, "AUTOP_AGENT_PROBE_INTERVAL_SECONDS", 3600, 60, 86400

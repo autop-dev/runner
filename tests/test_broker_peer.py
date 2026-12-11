@@ -245,4 +245,4 @@ def test_peer_pid_reads_the_connecting_process_on_this_platform():
 
 
 def test_protocol_constants_match_current_range():
-    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 36)
+    assert (PROTOCOL_MIN, PROTOCOL_MAX) == (16, 37)
