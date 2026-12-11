@@ -16,8 +16,9 @@ import subprocess
 
 import pytest
 
-from autop_runner.executor import external, runtime, runtime_prep
+from autop_runner.executor import external, pre_review, runtime, runtime_prep
 from autop_runner.executor.external import guard_script
+from autop_runner.executor.routing import FlowRoute
 from autop_runner.executor.runtime import run_agent
 from autop_runner.executor.telemetry import ListSink
 
@@ -270,6 +271,64 @@ def test_codex_review_only_is_read_only(monkeypatch, claude_popen, settings, tmp
     )
     assert "--sandbox" in spawned["cmd"] and "read-only" in spawned["cmd"]
     assert "--dangerously-bypass-approvals-and-sandbox" not in spawned["cmd"]
+
+
+def test_codex_effort_max_clamped_to_xhigh(
+    monkeypatch, claude_popen, settings, tmp_path
+):
+    outcome, spawned = _external(
+        monkeypatch,
+        claude_popen,
+        settings,
+        tmp_path,
+        "codex",
+        CODEX_STREAM,
+        effort="max",
+    )
+    record = pre_review._custom_engine_record(
+        FlowRoute.from_wire(
+            {
+                "flow": "pre_review",
+                "full": {"provider": "claude", "model": "m", "effort": "max"},
+            }
+        ),
+        settings,
+        provider="codex",
+        cli_version="codex 1",
+    )
+
+    assert outcome.ok
+    assert 'model_reasoning_effort="xhigh"' in spawned["cmd"]
+    assert record["effort"] == "max" and record["native"] == "xhigh"
+
+
+def test_gemini_effort_ignored_and_reported(
+    monkeypatch, claude_popen, settings, tmp_path
+):
+    outcome, spawned = _external(
+        monkeypatch,
+        claude_popen,
+        settings,
+        tmp_path,
+        "gemini",
+        GEMINI_STREAM,
+        effort="high",
+    )
+    record = pre_review._custom_engine_record(
+        FlowRoute.from_wire(
+            {
+                "flow": "pre_review",
+                "full": {"provider": "claude", "model": "m", "effort": "high"},
+            }
+        ),
+        settings,
+        provider="gemini",
+        cli_version="gemini 1",
+    )
+
+    assert outcome.ok
+    assert not any("effort" in arg for arg in spawned["cmd"])
+    assert record["effort"] == "high" and record["native"] == "ignored"
 
 
 @pytest.mark.parametrize("review_only", [False, True])

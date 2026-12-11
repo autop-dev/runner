@@ -91,7 +91,9 @@ PROTOCOL_MIN = 16
 #      release-ready (control spec 098).
 # 36 — authoring_turn results may carry items[].assignees (control spec 099);
 #      not gated.
-PROTOCOL_MAX = 36
+# 37 — pre_review routes carry provider-independent effort and no cheap tier
+#      (control spec 101 US1).
+PROTOCOL_MAX = 37
 SPEC_INPUTS = 12
 REPAIR_SPEC = 13
 APPROVAL_GATE = 14

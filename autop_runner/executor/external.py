@@ -363,7 +363,8 @@ def run_external_agent(
             if model:
                 cmd += ["--model", model]
             if effort:
-                cmd += ["-c", f'model_reasoning_effort="{effort}"']
+                native_effort = "xhigh" if effort == "max" else effort
+                cmd += ["-c", f'model_reasoning_effort="{native_effort}"']
             cmd += extra_args
             # Login profiles replace PATH in the container, hiding both the
             # per-job credential/command guards and autop-tool-output. A shell

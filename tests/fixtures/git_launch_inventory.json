@@ -72,8 +72,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/external.py": {
-    "sha256": "f04da3d710c03ca65020a94956cbe545799e9534b5de0b5e624723024b7a98a4",
-    "reason": "Generated Git/gh guards are agent-only; provider invocation delegates to runtime."
+    "sha256": "515398d35379e406268a7e60f0be8b69ddda078e9624911ed3880383d9d771c0",
+    "reason": "Generated Git/gh guards are agent-only; provider invocation delegates to runtime, and effort clamping only changes provider argv."
   },
   "executor/fixes.py": {
     "sha256": "804073dbf001e76f3cff2846ed4b9c6f87bc71cf3112c059c657db702226055e",
@@ -132,8 +132,8 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "7d784d17b988a05107fd82e73d5807b1b1a052c0c7f32326f49fab40ba4628b7",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "c616aa8240e1d9940a576471920d12062dc3a04eaa3fc6cad3e7a9fad068a7f7",
+    "reason": "Git delegates to inspected gitops/read_repos; the provider --version probe uses agent isolation and isolation-aware timeout cleanup; refused jobs attach metadata without launching a provider."
   },
   "executor/pre_review_outcome.py": {
     "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",
@@ -212,8 +212,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/runtime.py": {
-    "sha256": "b9c52303cc9761a5a7cc83bfc59665dba3c2faeaa7bcd79fea17f8d214614cc4",
-    "reason": "Provider/agent execution uses account isolation; runner checkout inspection occurs after agent exit."
+    "sha256": "94c69ce0fec4ef85ff1b43d7bdd75e63f274d4e5682f6deed81ae09c9902dfa0",
+    "reason": "Provider/agent execution uses account isolation; Claude effort only changes provider argv/environment and runner checkout inspection occurs after agent exit."
   },
   "executor/runtime_prep.py": {
     "sha256": "f61eb4d2eba134aed71648649a109e19a864fdb0116954240184877e1c767345",
