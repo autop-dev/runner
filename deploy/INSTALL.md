@@ -363,22 +363,27 @@ project's resources. Preview the same pass with `autop runner clean --dry-run`
 ## Optional: a test PostgreSQL for jobs
 
 Repositories whose store tests need a database (atc reads
-`ATC_TEST_DATABASE_URL` and otherwise skips them) can have those tests run by
-the coder before it pushes, rather than only in CI. Container mode only:
+`ATC_TEST_DATABASE_URL` and otherwise skips them) can have those tests run on
+the runner before a push, rather than only in CI:
 
 ```sh
-cp deploy/compose.testdb.yml ~/autop/runner-host/compose.override.yml
-docker compose -f ~/autop/runner-host/compose.yml \
-  -f ~/autop/runner-host/compose.override.yml up -d
+autop runner setup --test-postgres ATC_TEST_DATABASE_URL   # any other flags as before
 ```
 
-This adds a `test-postgres` service with tmpfs storage on an internal network
-that only the runner joins: no published port, no outbound route, fixed
-non-secret credentials. Jobs inherit the variable through the runner's
-environment. Setup, upgrades and rollbacks keep loading the sibling
-`compose.override.yml`. To remove it, delete the file and run `up -d
---remove-orphans`. Never point the variable at a database holding real data:
-test suites drop and rebuild their schema.
+The choice is saved in `runner.json` (`"test_postgres": {"env": ...}`) and
+kept by every later `setup` and upgrade; `--no-test-postgres` removes it.
+
+- **Container:** setup writes a `test-postgres` service into the generated
+  compose file, on an internal network that only the runner joins (no
+  published port, no outbound route), and sets the variable on the runner.
+- **Direct host:** `runner run` keeps an `autop-test-postgres` container up
+  through the host's Docker (port `127.0.0.1:54329`) and exports the variable
+  to its jobs. Without a working Docker it logs a warning and runs on, and the
+  store tests skip as before. A value you set yourself is never replaced.
+
+Storage is tmpfs and the credentials are fixed and non-secret: never point
+the variable at a database holding real data, because test suites drop and
+rebuild their schema.
 
 ## Appendix: manual install
 

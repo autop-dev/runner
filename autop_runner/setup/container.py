@@ -81,21 +81,8 @@ def _run(
     return done.stdout or ""
 
 
-OVERRIDE = "compose.override.yml"
-
-
 def compose_argv(spot: Spot, *args: str) -> list[str]:
-    """`docker compose` for the rendered file, plus the operator's sibling
-    `compose.override.yml` when one exists. An explicit `-f` turns off
-    Compose's own override discovery, so without this every setup, upgrade
-    and rollback `up -d` would silently drop an operator's addition, such as
-    the test PostgreSQL of `deploy/compose.testdb.yml` (control C99). The
-    override is the operator's file: setup never writes or removes it."""
-    argv = ["docker", "compose", "-f", str(spot.compose)]
-    override = spot.compose.parent / OVERRIDE if spot.compose else None
-    if override is not None and override.is_file():
-        argv += ["-f", str(override)]
-    return [*argv, *args]
+    return ["docker", "compose", "-f", str(spot.compose), *args]
 
 
 def _agent_account(spot: Spot) -> str | None:

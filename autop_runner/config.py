@@ -27,6 +27,12 @@ SCHEMA_VERSION = 1
 _REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _FLUTTER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+# The variable a test PostgreSQL's URL is exported under (control C99). Never
+# one the runner, git or gh reads, and never a credential-shaped name: the URL
+# carries fixed non-secret credentials, but the name must not shadow a secret.
+_TEST_DB_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+_TEST_DB_ENV_REFUSED_PREFIXES = ("AUTOP", "GIT_", "GH_", "GITHUB_", "SSH_")
+_TEST_DB_ENV_REFUSED_WORDS = ("TOKEN", "SECRET", "PASSWORD", "KEY", "CREDENTIAL")
 _ORIGIN_RE = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"(?P<name>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
@@ -68,6 +74,30 @@ class MobileProfile:
 
 
 @dataclass(frozen=True)
+class TestPostgres:
+    """A disposable PostgreSQL the runner offers its jobs (control C99): its
+    URL is exported as `env` to every job, whose test suites read it."""
+
+    env: str
+
+
+def parse_test_postgres(raw: object) -> TestPostgres:
+    if not isinstance(raw, dict):
+        raise ConfigError("test_postgres: must be an object")
+    env = raw.get("env")
+    if not isinstance(env, str) or not _TEST_DB_ENV_RE.fullmatch(env):
+        raise ConfigError("test_postgres.env: must be an UPPER_SNAKE variable name")
+    if env.startswith(_TEST_DB_ENV_REFUSED_PREFIXES) or any(
+        word in env for word in _TEST_DB_ENV_REFUSED_WORDS
+    ):
+        raise ConfigError(
+            "test_postgres.env: must not be a runner, git, GitHub or "
+            "credential-shaped variable"
+        )
+    return TestPostgres(env)
+
+
+@dataclass(frozen=True)
 class RunnerConfig:
     name: str
     labels: tuple[str, ...]
@@ -76,6 +106,7 @@ class RunnerConfig:
     runtimes: tuple[str, ...] = field(default_factory=tuple)
     repos_dir: pathlib.Path | None = None
     mobile: MobileProfile | None = None
+    test_postgres: TestPostgres | None = None
 
     @classmethod
     def from_dict(cls, raw: dict) -> RunnerConfig:
@@ -158,6 +189,12 @@ class RunnerConfig:
                 raise ConfigError("mobile.flutter: must be an N.N.N version")
             mobile = MobileProfile(paths["android_home"], paths["java_home"], flutter)
 
+        test_postgres = (
+            parse_test_postgres(raw["test_postgres"])
+            if "test_postgres" in raw
+            else None
+        )
+
         return cls(
             name=name,
             labels=tuple(labels),
@@ -166,6 +203,7 @@ class RunnerConfig:
             runtimes=tuple(dict.fromkeys(runtimes)),
             repos_dir=repos_dir,
             mobile=mobile,
+            test_postgres=test_postgres,
         )
 
     @classmethod

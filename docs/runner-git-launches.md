@@ -66,9 +66,9 @@ Other inventoried process wrappers invoke Docker, service managers, package
 installers, provider login/status, `ps`, `id`, signals, or `gh` API/issue
 operations. Setup container probe scripts only test filesystem access.
 Service/Compose templates start the runner or agent; they contain no Git
-launch. `setup/container.compose_argv` adds the operator's sibling
-`compose.override.yml` as a second `-f` to its `docker compose` argv when one
-exists (control C99); that file is a Compose overlay, not a Git launch. The JSON inventory records a reason for each module/template,
+launch. `testdb.py` runs fixed `docker inspect/run/start/exec` argv for the
+direct-host test PostgreSQL (control C99), and the compose template can add
+that database as a service; neither launches Git. The JSON inventory records a reason for each module/template,
 including conservative matches that do not launch processes today.
 The issue CLI's assignee flags only change the validated arguments passed to
 the person's existing `gh issue create` process in `issues.py`; `cli.py` still

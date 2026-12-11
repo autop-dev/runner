@@ -47,7 +47,12 @@ from collections.abc import Callable, Sequence
 
 from autop_runner import __version__, credstore
 from autop_runner.client import PlaneClient, PlaneError
-from autop_runner.config import ConfigError, RunnerConfig
+from autop_runner.config import (
+    ConfigError,
+    RunnerConfig,
+    TestPostgres,
+    parse_test_postgres,
+)
 from autop_runner.setup import (
     EXIT_CONFIG,
     EXIT_OK,
@@ -128,6 +133,10 @@ class Answers:
     no_self_update: bool = False
     profile: str | None = None
     flutter: str | None = None
+    # `--test-postgres NAME` / `--no-test-postgres` (control C99). Neither:
+    # keep what the previous runner.json said, so an upgrade never drops it.
+    test_postgres_env: str | None = None
+    no_test_postgres: bool = False
     # Only reached against a plane older than protocol 2, which cannot tell the
     # wizard what the tenant configured (D70).
     name: str | None = None
@@ -860,6 +869,7 @@ def _write(
     if answers.mode != "container":
         _prepare_root(spot, repos_dir)
     old = _existing_config(spot)
+    test_postgres = chosen_test_postgres(answers, old)
     write_private(
         spot.config,
         runner_json(
@@ -872,6 +882,7 @@ def _write(
             runtimes=plan.runtimes,
             repos_dir=repos_dir,
             mobile=mobile_profile or (old.mobile if old is not None else None),
+            test_postgres=test_postgres,
         ),
     )
     ask.say(f"Wrote {spot.config} (0600).")
@@ -893,9 +904,21 @@ def _write(
             uid=os.getuid(),
             gid=os.getgid(),
             agent_env=agent_env,
+            test_postgres=test_postgres,
         ),
     )
     ask.say(f"Wrote {spot.compose}, pinned to {image_ref}.")
+
+
+def chosen_test_postgres(
+    answers: Answers, old: RunnerConfig | None
+) -> TestPostgres | None:
+    """The flag when given, else the previous config's choice (control C99)."""
+    if answers.no_test_postgres:
+        return None
+    if answers.test_postgres_env is not None:
+        return parse_test_postgres({"env": answers.test_postgres_env})
+    return old.test_postgres if old is not None else None
 
 
 def _prepare_root(spot: Spot, repos_dir: pathlib.Path) -> None:

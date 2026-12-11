@@ -1,10 +1,10 @@
 {
   "cli.py": {
-    "sha256": "b2ab3afb0d090371f65e4bb9b4858f8ff7de16e6617f99cadcc81af627f52da7",
+    "sha256": "c585677170487d5bb023419d4afedb3bad4f6b547262966680c449a2b057ef78",
     "reason": "Docker runner-status probe and worker delegation; no direct Git launcher."
   },
   "config.py": {
-    "sha256": "98c8169d0a9990bbd7a7e9b9a65423cddf17a092906f3439a18fd109271edc44",
+    "sha256": "32bd28373bf3aabdcfedcbac7d7931e849d2341bedb2c718ded8aa1d03cd1c91",
     "reason": "Runner Git: _origin_name inspects and binds its -C checkout."
   },
   "credentials/env.py": {
@@ -284,7 +284,7 @@
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "setup/container.py": {
-    "sha256": "f1dbf5dd3b8e8456de59655d65f175891e0c094adc4b7a3e234f31e42a3c7a5b",
+    "sha256": "a352c4de7c51e043ff2791b06ca1e64496d1b276ab0a629bab5a584a6e996028",
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "setup/engine.py": {
@@ -328,7 +328,7 @@
     "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
   },
   "setup/templates/compose.yml.tmpl": {
-    "sha256": "0d675d1d1c95ef756fdd57594c105fb639a3b18f139b43d33d997c85c3c820b5",
+    "sha256": "78a168267e855771feed49d9d954c6953bd3c7c23fd3af9bbe6861db8eeecb95",
     "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
   },
   "setup/templates/dev.autop.runner.plist.tmpl": {
@@ -336,7 +336,7 @@
     "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
   },
   "setup/wizard.py": {
-    "sha256": "03867443e5d0a72f7942d756f23382ee0643715085192a57afde72a7af38ac6d",
+    "sha256": "2ea9b9c0d746fe3209695c3c1e5a88d8595ee8b14e2746877000a605d122f6c4",
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "skills.py": {
@@ -358,5 +358,9 @@
   "worker.py": {
     "sha256": "1151c5f0899e906ffdfbe854cc54d347f5f6a425b3f1e96c2a877cf36e03ea5c",
     "reason": "Worker run methods and executor delegation; no direct process/Git launcher."
+  },
+  "testdb.py": {
+    "sha256": "8b899f5f471bbda9280726eb6df58d69b9451fd705820ce20f412cf911d35471",
+    "reason": "Direct-host test PostgreSQL (control C99): fixed `docker` inspect/run/start/exec argv for one labelled, localhost-bound container; no Git command."
   }
 }
