@@ -43,7 +43,7 @@ def test_prompt_teaches_single_story_direct_and_release_ready():
     assert "`Direct repositories:` itself; leave them out" in text
     assert "required on every epic" in text
     assert "The epic and every story carry" not in text
-    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 36)
+    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 37)
 
 
 def test_prompt_teaches_default_assignee_and_explicit_ask():

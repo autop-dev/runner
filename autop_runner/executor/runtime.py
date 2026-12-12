@@ -189,6 +189,7 @@ def run_agent(
     capture_run_dump: bool = False,
     inject_runner_env: bool = True,
     scratch: str = "",
+    codex_review_base: str = "",
     flow: str = "",
     _publication_correction_attempted: bool = False,
     _mobile_lease_active: bool = False,
@@ -329,7 +330,7 @@ def run_agent(
     )
     disallowed_tools = disallowed_tools or settings.disallowed_tools
     provider = (provider or "claude").strip().lower()
-    if not prompt or not prompt.strip():
+    if (not prompt or not prompt.strip()) and not codex_review_base:
         return RunOutcome(False, "empty agent prompt", subtype="spawn_failed")
     if backend and str(backend).strip():
         # D34: a non-native backend would require the runner to read and
@@ -395,15 +396,20 @@ def run_agent(
             capture_run_dump=capture_run_dump,
             inject_runner_env=inject_runner_env,
             scratch=scratch,
+            codex_review_base=codex_review_base,
         )
         return complete(outcome)
     if provider != "claude":
         return RunOutcome(
             False, f"unsupported agent provider: {provider}", subtype="spawn_failed"
         )
-    # The flow config is authoritative: inject the budget when set, and scrub an
-    # inherited value when thinking is off.
-    if thinking_tokens > 0:
+    # Native effort and the legacy token budget are mutually exclusive. The
+    # flow config is authoritative: inject only the selected mechanism and
+    # scrub an inherited token budget otherwise.
+    if effort:
+        if "MAX_THINKING_TOKENS" in env:
+            env = {k: v for k, v in env.items() if k != "MAX_THINKING_TOKENS"}
+    elif thinking_tokens > 0:
         env = {**env, "MAX_THINKING_TOKENS": str(thinking_tokens)}
     elif "MAX_THINKING_TOKENS" in env:
         env = {k: v for k, v in env.items() if k != "MAX_THINKING_TOKENS"}
@@ -425,6 +431,7 @@ def run_agent(
         str(max_turns),
         "--model",
         model,
+        *(["--effort", effort] if effort else []),
         "--output-format",
         "stream-json",
         "--verbose",  # required by the CLI for stream-json with -p

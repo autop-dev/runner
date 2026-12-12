@@ -20,7 +20,7 @@ import dataclasses
 import pathlib
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from autop_runner.executor import provider_auth
@@ -309,6 +309,7 @@ def run_flow_agent(
     sink: EventSink | None = None,
     evidence_key: str | None = None,
     cancel: threading.Event | None = None,
+    run_one: Callable[[AgentConfig], RunOutcome] | None = None,
     **kwargs: Any,
 ) -> RunOutcome:
     """Run one flow with its bounded cheap-first policy (core semantics).
@@ -375,6 +376,8 @@ def run_flow_agent(
             final_backend=cfg.backend,
             last_action=f"{flow} via {tier}" + (f" ({reason})" if reason else ""),
         )
+        if run_one is not None:
+            return run_one(cfg)
         return run_agent(
             cwd,
             attempt_prompt or prompt,

@@ -12,10 +12,13 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import signal
 import stat
 import subprocess
 import sys
 import threading
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,7 +32,9 @@ from autop_runner.executor.outcome import PublicationVerification, RunOutcome
 from autop_runner.executor.prompts import Conventions
 from autop_runner.executor.routing import FlowRoute
 from autop_runner.executor.settings import RuntimeSettings
-from autop_runner.worker import Worker
+from autop_runner.executor.telemetry import ListSink
+from autop_runner.isolation import Isolation
+from autop_runner.worker import Outcome, Worker
 from tests.conftest import git_metadata
 from tests.fakeplane import CREDENTIAL, FakePlane
 
@@ -630,6 +635,205 @@ def _flow(reads, tmp_path, review, **packet):
     )
 
 
+def test_switch_off_reports_disabled_on_runner(tmp_path):
+    settings = RuntimeSettings.from_env(
+        {
+            "AUTOP_STATE": str(tmp_path / "state"),
+            "AUTOP_PRE_REVIEW_BUILTIN": "0",
+        }
+    )
+
+    record = prv._custom_engine_record(
+        FlowRoute.from_wire(
+            {
+                "flow": "pre_review",
+                "full": {"provider": "claude", "model": "m", "effort": "high"},
+            }
+        ),
+        settings,
+    )
+
+    assert RuntimeSettings.from_env({}).pre_review_builtin is True
+    assert settings.pre_review_builtin is False
+    assert record["path"] == "custom"
+    assert record["reason"] == "disabled on runner"
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "gemini"])
+@pytest.mark.parametrize("result", ["version", "nonzero", "timeout", "missing"])
+def test_provider_version_uses_agent_account(monkeypatch, tmp_path, provider, result):
+    boundary = Isolation("separate", agent_uid=1001, gid=20)
+    executable = tmp_path / provider
+    executable.touch()
+    executable.chmod(0o755)
+    binary = str(executable)
+    settings = RuntimeSettings(
+        state_dir=tmp_path / "state",
+        claude_bin=binary,
+        provider_bins={provider: binary},
+        isolation=boundary,
+        job_timeout_seconds=5,
+    )
+    env = {"PATH": "/bin", "HOME": "/agent"}
+    waits, signals = [], []
+
+    def communicate(timeout=None):
+        waits.append(timeout)
+        if result == "timeout" and timeout is not None:
+            raise subprocess.TimeoutExpired([binary, "--version"], timeout)
+        return " provider 1.0 \nextra line\n", ""
+
+    proc = SimpleNamespace(
+        pid=4242,
+        returncode=1 if result == "nonzero" else 0,
+        communicate=communicate,
+    )
+
+    def popen(argv, **kwargs):
+        assert argv == [binary, "--version"]
+        assert kwargs == {
+            "env": env,
+            "cwd": tmp_path,
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "user": 1001,
+            "group": 20,
+            "extra_groups": [20, 0],
+            "umask": 0o002,
+        }
+        if result == "missing":
+            raise FileNotFoundError(binary)
+        return proc
+
+    def signal_process(self, pid, sig):
+        assert self == boundary
+        signals.append((pid, sig))
+
+    monkeypatch.setattr(prv.subprocess, "Popen", popen)
+    monkeypatch.setattr(Isolation, "signal_process", signal_process)
+
+    version = prv._provider_cli_version(provider, settings, env, tmp_path)
+
+    assert version == ("provider 1.0" if result == "version" else "")
+    assert waits == (
+        [] if result == "missing" else [5, None] if result == "timeout" else [5]
+    )
+    assert signals == ([(4242, signal.SIGKILL)] if result == "timeout" else [])
+
+
+@pytest.mark.parametrize(
+    ("provider", "native", "reason"),
+    [
+        ("claude", "max", ""),
+        ("codex", "xhigh", "max clamped to xhigh"),
+        ("gemini", "ignored", "effort unsupported by provider"),
+    ],
+)
+@pytest.mark.parametrize(
+    "stage", ["clone", "read_repo", "credential", "fenced", "busy"]
+)
+def test_pre_review_early_exit_has_engine_without_provider(
+    monkeypatch, tmp_path, provider, native, reason, stage
+):
+    settings = RuntimeSettings(state_dir=tmp_path / "state")
+    packet = {
+        "route": {
+            "flow": "pre_review",
+            "full": {"provider": provider, "model": "m", "effort": "max"},
+        },
+        "fix_route": IMPLEMENT,
+        "pr": {"number": 12, "head_sha": SHA, "branch": "feat/issue-7"},
+    }
+    session = SimpleNamespace(
+        job={"job_id": "pre-review"},
+        packet=packet,
+        abort=threading.Event(),
+        sink=ListSink,
+    )
+    detail = {
+        "clone": {"reason": "no clone"},
+        "read_repo": {
+            "note": "read repository unavailable",
+            "setup": "read_repo_checkout",
+        },
+        "credential": {
+            "note": "credential_invalid: refused",
+            **prv.credential_check.facts("credential_invalid", "refused"),
+        },
+        "fenced": {"reason": "lease lost"},
+        "busy": {"reason": "worktree busy"},
+    }[stage]
+    expected = Outcome(
+        "failed" if stage in {"read_repo", "credential"} else "abandoned",
+        detail,
+        retryable=stage == "read_repo",
+        effect_free=True,
+    )
+    monkeypatch.setattr(
+        prv,
+        "clone_for",
+        lambda *a: ("o/r", tmp_path, expected if stage == "clone" else None),
+    )
+    monkeypatch.setattr(
+        prv.read_repos,
+        "job_context",
+        lambda *a, **k: nullcontext(
+            (None, [], expected) if stage == "read_repo" else ({}, [], None)
+        ),
+    )
+    monkeypatch.setattr(
+        prv.credential_check,
+        "preflight_repo_credential",
+        lambda *a: prv.credential_check.Preflight(
+            "credential_invalid"
+            if stage == "credential"
+            else "fenced"
+            if stage == "fenced"
+            else "ok",
+            "refused",
+        ),
+    )
+
+    def unexpected(*a, **k):
+        pytest.fail("refused pre-review must not invoke a provider")
+
+    def busy(*a, **k):
+        raise gitops.WorktreeBusyError("worktree busy")
+
+    monkeypatch.setattr(prv, "_provider_cli_version", unexpected)
+    monkeypatch.setattr(
+        prv,
+        "make_reviewer",
+        (lambda *a, **k: unexpected) if stage == "busy" else unexpected,
+    )
+    monkeypatch.setattr(
+        prv, "compute_pre_review", busy if stage == "busy" else unexpected
+    )
+    monkeypatch.setattr(prv, "head_checkout", lambda *a, **k: nullcontext(None))
+
+    outcome = prv.make_pre_review_executor(None, settings)(session)
+
+    assert outcome == Outcome(
+        expected.state,
+        {
+            **detail,
+            "pre_review": {
+                "engine": {
+                    "path": "custom",
+                    "effort": "max",
+                    "native": native,
+                    "cli_version": "",
+                    "reason": reason,
+                }
+            },
+        },
+        retryable=expected.retryable,
+        effect_free=expected.effect_free,
+    )
+
+
 def _diff(path: str, body: str) -> str:
     return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{body}\n"
 
@@ -1022,6 +1226,9 @@ def test_a_retryable_repair_reports_fix_retryable(reads, tmp_path, monkeypatch):
 
 FAKE_AGENT = r"""#!{python}
 import json, os, pathlib, subprocess, sys
+if sys.argv[1:] == ["--version"]:
+    print("claude test 1.0")
+    raise SystemExit(0)
 prompt = sys.stdin.read()
 log = pathlib.Path(os.environ["LOG_DIR"])
 n = len(list(log.glob("prompt-*.txt")))
@@ -1088,7 +1295,7 @@ def _script(path: pathlib.Path, body: str) -> pathlib.Path:
     return path
 
 
-def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
+def test_pre_review_outcome_has_engine_record(
     tmp_path, monkeypatch, fixture_file_transport
 ):
     monkeypatch.setattr(publication, "PR_INDEXING_ATTEMPTS", 1)
@@ -1107,6 +1314,7 @@ def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
     _git(seed, *ident, "commit", "-qm", "feat: a")
     _git(seed, "push", "-q", "origin", "feat/issue-7")
     head = _git(seed, "rev-parse", "HEAD")
+    _git(origin, "update-ref", "refs/pull/12/head", head)
     ws = tmp_path / "ws"
     ws.mkdir()
     clone = ws / "app"
@@ -1142,7 +1350,10 @@ def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
         kind="pre_review",
         repo={"id": 1, "full_name": "acme/app"},
         pr={"number": 12, "head_sha": head, "branch": "feat/issue-7", "base": "main"},
-        route={"flow": "pre_review", "full": {"provider": "claude", "model": "sonnet"}},
+        route={
+            "flow": "pre_review",
+            "full": {"provider": "claude", "model": "sonnet", "effort": "max"},
+        },
         fix_route=IMPLEMENT,
         anchors=[],
         files=["a.py"],
@@ -1167,11 +1378,19 @@ def test_pre_review_reviews_repairs_and_reports_the_pushed_head(
     block = report["outcome"]["pre_review"]
     assert block["result"] == "verdict" and block["verdict"] == "REQUEST_CHANGES"
     assert block["head_sha"] == head and block["note"] == "fix run completed"
+    assert block["engine"] == {
+        "path": "session",
+        "effort": "max",
+        "native": "max",
+        "cli_version": "claude test 1.0",
+        "reason": "",
+    }
     pushed = _git(origin, "rev-parse", "feat/issue-7")
     assert pushed != head and block["fix"]["pushed_sha"] == pushed
-    # The review ran in scratch; the repair ran in the PR branch's worktree.
-    assert "autop-review-" in (logs / "cwd-0.txt").read_text()
-    assert (logs / "cwd-1.txt").read_text().endswith("app--feat-issue-7")
+    # Both built-in turns share the read-only head checkout; repair is separate.
+    assert "app--review-" in (logs / "cwd-0.txt").read_text()
+    assert (logs / "cwd-1.txt").read_text() == (logs / "cwd-0.txt").read_text()
+    assert (logs / "cwd-2.txt").read_text().endswith("app--feat-issue-7")
     calls = json.loads((tmp_path / "gh.json").read_text())
     assert calls and all(c["token"].startswith("ghs_jobtoken") for c in calls)
 
