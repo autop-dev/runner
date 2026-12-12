@@ -132,8 +132,12 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "c616aa8240e1d9940a576471920d12062dc3a04eaa3fc6cad3e7a9fad068a7f7",
-    "reason": "Git delegates to inspected gitops/read_repos; the provider --version probe uses agent isolation and isolation-aware timeout cleanup; refused jobs attach metadata without launching a provider."
+    "sha256": "3ec01283dff55a53dcb012d0240a339c6a51ea2a277174cef4fdce48708e929c",
+    "reason": "Git delegates to inspected gitops/read_repos; provider version and built-in turns use agent isolation and the runtime review guard; refused jobs attach metadata without launching a provider. Prepared verdicts require the strict first line before parsing or repair; no execution boundary changes."
+  },
+  "executor/pre_review_builtin.py": {
+    "sha256": "687e51cfd603d9d7c56637beb9c8b104fd3d2706acbde42354187af0c6add89b",
+    "reason": "Provider turns delegate to the existing isolated runtime with review_only guards; no runner Git or independent subprocess is launched. Exclusion filtering reconciles only valid verdict text; no argv, environment or guard changes."
   },
   "executor/pre_review_outcome.py": {
     "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",
@@ -188,8 +192,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/review_checkout.py": {
-    "sha256": "cf599db1fe51d62fda61a46e9f2638d2941d0239cab540607c5d8cc2ad0b96ef",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "7892dd70b80007ab5a0620191ccad4c648744979fa495730093812e3de672dbc",
+    "reason": "PR-head and optional base fetches plus detached-worktree lifecycle run under the clone repository lock and delegate every Git command to inspected gitops.sh."
   },
   "executor/review_completion.py": {
     "sha256": "6ac97fe3f6d6c3e7a64aa0d85796d354cdda4b5582e8000f530d70537ccdfa18",

@@ -1,0 +1,472 @@
+"""Claude built-in pre-review session path (control spec 101 US3)."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+import threading
+from contextlib import contextmanager, nullcontext
+from types import SimpleNamespace
+
+import pytest
+
+from autop_runner.executor import pre_review as prv
+from autop_runner.executor import pre_review_builtin as built
+from autop_runner.executor import runtime
+from autop_runner.executor.outcome import RunOutcome
+from autop_runner.executor.routing import FlowRoute
+from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.executor.telemetry import ListSink
+
+SHA = "a" * 40
+ROUTE = {
+    "flow": "pre_review",
+    "full": {
+        "provider": "claude",
+        "model": "sonnet",
+        "effort": "high",
+        "max_turns": 12,
+        "extra_args": ["--flag"],
+    },
+}
+PACKET = {
+    "pr": {
+        "number": 13,
+        "head_sha": SHA,
+        "branch": "feat/issue-13",
+        "base": "epic/101-pre-review-builtin",
+    },
+    "route": ROUTE,
+    "files": ["app.py", "generated/api.py"],
+    "anchors": [
+        "=== SPEC ===\nFR-008 and acceptance scenario S2",
+        "=== REVIEW SCOPE ===\nPrior: app.py:1 — old bug\nRange: base..head",
+    ],
+    "skip_files": ["generated/*"],
+}
+DRAFT_CONTEXT = """PR #13 in autop-dev/runner
+
+Built-in pre-review summary
+
+<!-- autop-compliance -->
+| Requirement | Evidence | Status |
+|---|---|---|
+| US3-S2 | `test_turn2_resumes_session_with_spec_scope_and_rubric` | PASS |
+<!-- /autop-compliance -->
+
+=== DIFF ===
+diff --git a/app.py b/app.py
+"""
+
+FAKE_CLAUDE = r"""#!{python}
+import json, os, pathlib, sys
+log = pathlib.Path(os.environ["FAKE_CLAUDE_LOG"])
+calls = json.loads(log.read_text()) if log.exists() else []
+prompt = sys.stdin.read()
+calls.append({{"argv": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd()}})
+log.write_text(json.dumps(calls))
+responses = pathlib.Path(os.environ["FAKE_CLAUDE_RESPONSES"])
+items = json.loads(responses.read_text())
+answer = items.pop(0)
+responses.write_text(json.dumps(items))
+print(json.dumps({{"type": "system", "subtype": "init", "model": "sonnet",
+                  "session_id": "session-13"}}), flush=True)
+print(json.dumps({{"type": "result", "subtype": "success", "num_turns": 1,
+                  "result": answer}}), flush=True)
+"""
+
+
+@pytest.fixture
+def fake_claude(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    script = tmp_path / "claude"
+    script.write_text(FAKE_CLAUDE.format(python=sys.executable))
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    log = tmp_path / "calls.json"
+    responses = tmp_path / "responses.json"
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "FAKE_CLAUDE_LOG": str(log),
+        "FAKE_CLAUDE_RESPONSES": str(responses),
+    }
+    settings = RuntimeSettings(
+        state_dir=tmp_path / "state",
+        claude_bin=str(script),
+        job_timeout_seconds=30,
+    )
+    monkeypatch.setattr(
+        runtime.toolchain,
+        "provision",
+        lambda settings, cwd, env, sink=None: env,
+    )
+
+    def invoke(answers, *, packet=PACKET, append="project append", **settings_over):
+        responses.write_text(json.dumps(answers))
+        selected = settings
+        if settings_over:
+            selected = RuntimeSettings(
+                state_dir=settings.state_dir,
+                claude_bin=settings.claude_bin,
+                job_timeout_seconds=settings.job_timeout_seconds,
+                **settings_over,
+            )
+        result = built.run_builtin(
+            FlowRoute.from_wire(ROUTE),
+            selected,
+            repo,
+            packet,
+            env=env,
+            sink=None,
+            evidence_key="job-13",
+            cancel=threading.Event(),
+            environment="read-only checkout environment paragraph",
+            append=append,
+            review_context=DRAFT_CONTEXT,
+        )
+        calls = json.loads(log.read_text())
+        log.unlink()
+        return result, calls
+
+    return invoke
+
+
+@pytest.fixture
+def settle_pre_review(monkeypatch, tmp_path):
+    monkeypatch.setattr(prv.rd, "pr_head_sha", lambda *args, **kwargs: SHA)
+    monkeypatch.setattr(prv, "pre_review_fix", lambda *args: pytest.fail("repair ran"))
+    repair = prv.RepairContext(
+        repo="o/r",
+        pr=13,
+        branch="feat/issue-13",
+        repo_dir=tmp_path,
+        env={},
+        settings=RuntimeSettings(state_dir=tmp_path / "state"),
+        route=FlowRoute.from_wire(
+            {
+                "flow": "implement",
+                "full": {"provider": "claude", "model": "opus"},
+            }
+        ),
+        conventions=prv.Conventions(),
+        coder_bot="autop-coder[bot]",
+    )
+
+    def settle(result):
+        assert result.run is not None
+        return prv.compute_pre_review(
+            PACKET,
+            "o/r",
+            review=lambda *args, **kwargs: pytest.fail("custom reviewer ran"),
+            repair=repair,
+            env={},
+            prepared_review=(result.run, result.truncated),
+        )
+
+    return settle
+
+
+def test_turn1_argv_and_guards(fake_claude):
+    result, calls = fake_claude(["important: inspect app.py", "VERDICT: APPROVE"])
+
+    assert result.run is not None and result.run.ok
+    first = calls[0]
+    assert first["prompt"] == (
+        "/code-review high --include-nits origin/epic/101-pre-review-builtin...HEAD"
+    )
+    assert first["argv"][first["argv"].index("--effort") + 1] == "high"
+    assert first["argv"][first["argv"].index("--max-turns") + 1] == "40"
+    append_at = first["argv"].index("--append-system-prompt")
+    assert first["argv"][append_at + 1] == "read-only checkout environment paragraph"
+    settings_json = first["argv"][first["argv"].index("--settings") + 1]
+    assert "review_bash_guard.py" in settings_json
+    flattened = " ".join(arg for call in calls for arg in call["argv"])
+    assert "--fix" not in flattened and "--comment" not in flattened
+    assert "ultra" not in flattened
+
+
+def test_turn2_resumes_session_with_spec_scope_and_rubric(
+    fake_claude, settle_pre_review
+):
+    result, calls = fake_claude(
+        [
+            "important: inspect app.py",
+            "VERDICT: REQUEST_CHANGES\n"
+            "- [BLOCKING] generated/api.py:1 — generated bug\n"
+            "- [NIT] app.py:1 — style",
+        ]
+    )
+
+    assert result.run is not None
+    assert "generated bug" not in result.run.result
+    assert "app.py:1" in result.run.result
+    block = settle_pre_review(result)
+    assert block["result"] == "verdict"
+    assert block["verdict"] == "APPROVE"
+    assert block["blockers"] is False
+    assert "coverage" not in block
+    second = calls[1]
+    assert second["argv"][second["argv"].index("--resume") + 1] == "session-13"
+    for expected in (
+        "=== SPEC ===",
+        "=== REVIEW SCOPE ===",
+        "Built-in pre-review summary",
+        "| US3-S2 | `test_turn2_resumes_session_with_spec_scope_and_rubric` | PASS |",
+        "compliance table",
+        "acceptance scenario has a test",
+        "review.skip_files",
+        "project append",
+        "BLOCKING =",
+    ):
+        assert expected in second["prompt"]
+    assert "diff --git" not in second["prompt"]
+
+
+@pytest.mark.parametrize("exhausted_turn", [1, 2])
+def test_provider_exhaustion_does_not_launch_custom_review(
+    monkeypatch, tmp_path, exhausted_turn
+):
+    exhausted = RunOutcome(
+        False,
+        "",
+        subtype="error_during_execution",
+        terminal_reason="rate limit exceeded",
+        provider_retry_at=1_800_000_000,
+    )
+    outcomes = [exhausted]
+    if exhausted_turn == 2:
+        outcomes.insert(
+            0,
+            RunOutcome(True, "important: inspect app.py", session_id="session-13"),
+        )
+    calls = []
+
+    def run_agent(*args, **kwargs):
+        calls.append((args, kwargs))
+        return outcomes.pop(0)
+
+    monkeypatch.setattr(built, "run_agent", run_agent)
+    result = built.run_builtin(
+        FlowRoute.from_wire(ROUTE),
+        RuntimeSettings(state_dir=tmp_path / "state"),
+        tmp_path,
+        PACKET,
+        env={},
+        sink=None,
+        evidence_key="job-13",
+        cancel=threading.Event(),
+        environment="read-only checkout environment paragraph",
+        append="project append",
+        review_context=DRAFT_CONTEXT,
+    )
+
+    assert result.run is exhausted
+    assert result.reason == ""
+    assert len(calls) == exhausted_turn
+
+    monkeypatch.setattr(prv.rd, "pr_head_sha", lambda *args, **kwargs: SHA)
+    repair = prv.RepairContext(
+        repo="o/r",
+        pr=13,
+        branch="feat/issue-13",
+        repo_dir=tmp_path,
+        env={},
+        settings=RuntimeSettings(state_dir=tmp_path / "state"),
+        route=FlowRoute.from_wire(
+            {
+                "flow": "implement",
+                "full": {"provider": "claude", "model": "opus"},
+            }
+        ),
+        conventions=prv.Conventions(),
+        coder_bot="autop-coder[bot]",
+    )
+    block = prv.compute_pre_review(
+        PACKET,
+        "o/r",
+        review=lambda *args, **kwargs: pytest.fail("custom reviewer ran"),
+        repair=repair,
+        env={},
+        prepared_review=(result.run, result.truncated),
+    )
+
+    assert block["result"] == "fail_open"
+    assert block["reviewer_healthy"] is False
+    assert block["run"]["provider_retry_at"] == 1_800_000_000
+
+
+def test_reformat_retry_resumes_session(fake_claude):
+    result, calls = fake_claude(
+        [
+            "important: inspect app.py",
+            "The implementation looks good.",
+            "VERDICT: APPROVE",
+        ]
+    )
+
+    assert result.run is not None and len(calls) == 3
+    assert "Required reformat retry" in calls[2]["prompt"]
+    for call in calls[1:]:
+        assert call["argv"][call["argv"].index("--resume") + 1] == "session-13"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "The implementation looks good.",
+        "The implementation needs changes.\n- [BLOCKING] app.py:1 — bug",
+        "- [BLOCKING] generated/api.py:1 — excluded\nVERDICT: APPROVE",
+    ],
+)
+def test_invalid_reformat_response_fails_open(fake_claude, settle_pre_review, reply):
+    result, calls = fake_claude(["important: inspect app.py", reply, reply])
+
+    assert len(calls) == 3
+    assert "Required reformat retry" in calls[2]["prompt"]
+    block = settle_pre_review(result)
+    assert block["result"] == "fail_open"
+    assert block["reason"] == "reviewer returned no verdict line"
+    assert block["reviewer_healthy"] is True
+    assert "verdict" not in block
+
+
+def test_skip_files_preserves_remaining_blockers(fake_claude):
+    result, _calls = fake_claude(
+        [
+            "important: inspect app.py",
+            "VERDICT: REQUEST_CHANGES\n"
+            "- [BLOCKING] generated/api.py:1 — generated bug\n"
+            "- [BLOCKING] app.py:1 — remaining bug",
+        ]
+    )
+
+    assert result.run is not None
+    assert "generated bug" not in result.run.result
+    assert "remaining bug" in result.run.result
+    assert result.run.result.startswith("VERDICT: REQUEST_CHANGES\n")
+
+
+def test_scoped_round_reports_prior_findings(fake_claude):
+    result, calls = fake_claude(
+        [
+            "important: old bug",
+            "VERDICT: APPROVE\n- [SHOULD] app.py:1 — FIXED",
+        ]
+    )
+
+    assert result.run is not None and "FIXED" in result.run.result
+    prompt = calls[1]["prompt"]
+    assert "Prior: app.py:1 — old bug" in prompt
+    assert "FIXED, NOT FIXED, or DECLINE ACCEPTED" in prompt
+    assert "new BLOCKING findings only for lines changed" in prompt
+
+
+def test_checkout_failure_runs_custom(monkeypatch, tmp_path):
+    settings = RuntimeSettings(state_dir=tmp_path / "state")
+    packet = {
+        **PACKET,
+        "fix_route": {
+            "flow": "implement",
+            "full": {"provider": "claude", "model": "opus"},
+        },
+        "conventions": {},
+        "bots": {},
+    }
+    session = SimpleNamespace(
+        job={"job_id": "job-13"},
+        packet=packet,
+        abort=threading.Event(),
+        sink=ListSink,
+    )
+    monkeypatch.setattr(prv, "clone_for", lambda *args: ("o/r", tmp_path, None))
+    monkeypatch.setattr(
+        prv.read_repos,
+        "job_context",
+        lambda *args, **kwargs: nullcontext(({}, [], None)),
+    )
+    monkeypatch.setattr(prv.credential_check, "preflight", lambda *args: None)
+    monkeypatch.setattr(prv, "stage_review_spec", lambda *args: None)
+
+    @contextmanager
+    def failed_checkout(*args, **kwargs):
+        raise prv.CheckoutFailed("fetch", "missing head")
+        yield
+
+    monkeypatch.setattr(prv, "head_checkout", failed_checkout)
+
+    def custom(*args, **kwargs):
+        return RunOutcome(True, "VERDICT: APPROVE")
+
+    monkeypatch.setattr(prv, "make_reviewer", lambda *args, **kwargs: custom)
+
+    def compute(*args, **kwargs):
+        assert kwargs["review"] is custom
+        assert kwargs["prepared_review"] is None
+        return {"result": "verdict", "verdict": "APPROVE"}
+
+    monkeypatch.setattr(prv, "compute_pre_review", compute)
+    monkeypatch.setattr(prv, "_provider_cli_version", lambda *args: "claude test")
+
+    outcome = prv.make_pre_review_executor(SimpleNamespace(), settings)(session)
+
+    engine = outcome.detail["pre_review"]["engine"]
+    assert engine["path"] == "custom"
+    assert engine["reason"] == "review checkout failed: fetch: missing head"
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        "VERDICT: APPROVE",
+        "VERDICT: REQUEST_CHANGES\n- [BLOCKING] generated/api.py:1 — generated bug",
+    ],
+)
+def test_truncated_turn2_context_is_partial(
+    fake_claude, monkeypatch, tmp_path, verdict
+):
+    packet = {**PACKET, "anchors": ["=== SPEC ===\n" + "x" * 20_000]}
+    result, _calls = fake_claude(
+        ["important: inspect app.py", verdict],
+        packet=packet,
+        review_input_safety_margin_chars=1_047_000,
+    )
+    assert result.run is not None and result.truncated
+    monkeypatch.setattr(prv.rd, "pr_head_sha", lambda *args, **kwargs: SHA)
+    repair = prv.RepairContext(
+        repo="o/r",
+        pr=13,
+        branch="feat/issue-13",
+        repo_dir=tmp_path,
+        env={},
+        settings=RuntimeSettings(state_dir=tmp_path / "state"),
+        route=FlowRoute.from_wire(
+            {
+                "flow": "implement",
+                "full": {"provider": "claude", "model": "opus"},
+            }
+        ),
+        conventions=prv.Conventions(),
+        coder_bot="autop-coder[bot]",
+    )
+
+    block = prv.compute_pre_review(
+        packet,
+        "o/r",
+        review=lambda *args, **kwargs: pytest.fail("custom reviewer ran"),
+        repair=repair,
+        env={},
+        prepared_review=(result.run, result.truncated),
+    )
+
+    assert block["verdict"] == "REQUEST_CHANGES"
+    assert block["blockers"] is False
+    assert block["coverage"] == {
+        "partial": True,
+        "reason": "built-in verdict context truncated",
+    }
+    assert block["invocations"] == 1

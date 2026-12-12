@@ -29,7 +29,9 @@ review/diff/worktree/preflight/completion, setup and suggestion. They do not
 start another Git process themselves. `prepare._prepare`, `read_repos` and
 `audit` inject callbacks for tests; production defaults end at the entry
 points above. These callers are also covered when they contain Git argv or
-process API references.
+process API references. `review_checkout.head_checkout` performs the PR-head
+and optional PR-base fetches under the clone's repository lock through
+`gitops.sh`; the detached review worktree remains runner-owned and read-only.
 
 ## Mixed-account shims and agent-owned commands
 
@@ -43,9 +45,14 @@ process API references.
 | `tools/tool_output.py:_run_command`, `tools/dependency_guard.py:main/run_install`, generated launchers in `executor/runtime_prep.py` | Tools executed by the agent's shell inherit the agent account. Arbitrary argv (including Git under the output wrapper) belongs to that agent. No runner executor uses these to launch its own Git. |
 | `executor/setup.py:_verify_one` | Agent-authored verification shell commands now run with `Isolation.child_kwargs` through `popen_registered_session`; any Git they start is agent-owned. Session registration precedes execution and cleanup signals as the agent and forgets the session. In explicitly shared/direct-host mode these remain agent commands, as do the agent CLI's shell tools. |
 | `executor/runtime.py`, `runtime_prep.py:popen_registered_session`, `external.py`, `retro_codex.py`, `agentprobe.py` | Provider processes and their own children are agent execution. Claude effort and the Codex `max` clamp only alter provider argv/environment; they add no Git launch. Codex's audit tool callbacks execute separately in the runner host and therefore use the hardened audit entry point above. |
-| `executor/pre_review.py:_provider_cli_version` | A bounded `<configured provider> --version` probe runs under `Isolation.child_kwargs`, with timeout cleanup through `Isolation.kill_process`, and records the CLI's first output line. It is agent execution and inherits the job environment unchanged; the runner neither reads nor re-projects provider credentials. Refused jobs attach engine metadata without launching the probe. All runner-owned repository operations still delegate to inspected `gitops`/`read_repos` entry points. |
+| `executor/pre_review.py:_provider_cli_version`, `executor/pre_review_builtin.py:run_builtin` | The bounded `<configured provider> --version` probe and Claude built-in review turns are agent execution through the existing runtime boundary. They inherit the job environment, use agent isolation, and never read or re-project provider credentials. The built-in turns add the read-only review guard and run only in the detached checkout prepared by `review_checkout`; runner Git still delegates to inspected `gitops`/`read_repos` entry points. Refused jobs attach engine metadata without launching a provider. |
 
 ## Other subprocess and shell surfaces
+
+PR #16's FR-009 review repair validates the prepared verdict before parsing
+or repair and reconciles the verdict after excluding findings. These changes
+only inspect review text; provider argv, inherited environments, isolation,
+review guards and runner Git entry points are unchanged.
 
 `setup/isolation_migrate.py:_OWNERSHIP_SCRIPT` is a one-off **root** migration
 in a disposable container before runner jobs start. It writes
