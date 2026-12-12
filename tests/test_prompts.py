@@ -111,6 +111,32 @@ def test_implement_contract_describes_the_short_pr_shape():
     )
 
 
+def test_a_following_pre_review_replaces_the_coders_dedicated_review():
+    """Control C101: one dedicated code review per draft, the pre-review's."""
+    full = implement_contract(Conventions())
+    lean = implement_contract(Conventions(), pre_review_follows=True)
+
+    assert "use `/code-review high`" in full
+    assert "do not run `/code-review`" in lean
+    assert "`/code-review high`" not in lean
+    assert "at most three high-effort review passes" not in lean
+    # What the pre-review cannot replace stays: the coder's own full-diff
+    # read, the compliance table, the deadline, the gates and the evidence.
+    for kept in (
+        "perform a fresh full-diff review",
+        "FIRST produce the spec-compliance table",
+        "fix every MISSING before continuing",
+        "`$AUTOP_RUN_DEADLINE`",
+        "cut short that review pass. Then run all full gates once",
+        "post-fix local gates are green",
+        "`### Self-review`",
+    ):
+        assert kept in lean, kept
+    assert "Then run the declared gates below once" in implement_contract(
+        Conventions(), declared=declaration(), pre_review_follows=True
+    )
+
+
 def test_implement_contract_keeps_per_issue_feature_design_out_of_the_tree():
     prompt = implement_contract(Conventions())
 
