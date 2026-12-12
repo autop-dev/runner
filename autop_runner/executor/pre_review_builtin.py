@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
 import re
 from collections.abc import Mapping
@@ -44,6 +45,21 @@ class BuiltinResult:
     reason: str = ""
     truncated: bool = False
     findings: str = ""
+
+
+def share_spec(root: pathlib.Path, settings: RuntimeSettings) -> None:
+    """Expose a freshly staged, runner-owned spec to the isolated agent group.
+
+    Only use this on the private TemporaryDirectory, never a PR worktree.
+    Open the root last so the complete tree is read-only to the agent before
+    it becomes reachable. The runner retains ownership and cleanup access.
+    """
+    if not settings.isolation.separate:
+        return
+    assert settings.isolation.gid is not None
+    for path in [*root.rglob("*"), root]:
+        os.chown(path, -1, settings.isolation.gid)
+        path.chmod(0o750 if path.is_dir() else 0o640)
 
 
 def _prompt_parts(

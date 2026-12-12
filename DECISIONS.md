@@ -2210,3 +2210,24 @@ also runs that fake through the executor and verifies `two_run` and findings
 in the custom review, for medium and max-to-xhigh effort. Refresh only the
 reviewed external-runtime inventory entry. Flag this provider execution
 change for givip in the PR. No core function is ported or protocol changed.
+
+### 2026-12-12 — R072: accept legacy pre-review packets during runner-first rollout
+
+For spec 101 FR-005 / US1 S6 and PR #18 review 6309524177, discard the
+pre-review route's cheap tier at the executor boundary, including when the
+built-in is disabled. ATC main at
+`4a5c3d4f3177e4ae71fcaa3eeefa6435be2f0ad9` still sends that tier until the
+plane releases. Keep the full tier and fallback chain unchanged; otherwise a
+successful cheap run is absent from the built-in engine-selection chain and
+raises ValueError. Other flows and the repair route keep their routing.
+
+For the same review and FR-009 / FR-012, expose the freshly staged pre-review
+spec to the separate agent account through the shared isolation group:
+directories are 0750 and files 0640, owned by the runner. Include the
+TemporaryDirectory root and `.autop` ancestors, opening the root last. The
+agent can read and traverse but cannot write, replace or delete spec inputs;
+the runner retains cleanup access. Shared-account permissions, common spec
+installation and `pr_review` are unchanged. Regression coverage checks full
+and fallback engine selection with legacy packets, the emergency switch,
+nested spec permissions and cleanup. No core function is ported or protocol
+changed.

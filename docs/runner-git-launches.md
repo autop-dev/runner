@@ -49,6 +49,12 @@ and optional PR-base fetches under the clone's repository lock through
 
 ## Other subprocess and shell surfaces
 
+PR #18's rollout repair strips the legacy cheap tier only at pre-review's
+executor boundary. Its staged-spec sharing uses filesystem ownership/mode
+operations only, granting the isolated agent group read/traverse access to
+the runner-owned temporary tree without write access (R072). Neither change
+adds a process launch or alters runner Git inspection or provider isolation.
+
 PR #17's US4 S1 repair uses Codex native review's supported `-c` overrides
 for the model, read-only sandbox and disabled approvals; exec-only flags are
 removed. Sandbox/approval and login-shell/snapshot restrictions follow route

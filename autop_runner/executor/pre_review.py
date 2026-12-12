@@ -884,7 +884,9 @@ def make_pre_review_executor(
 ):
     def execute(session: LeaseSession) -> Outcome:
         job, packet = session.job, session.packet
-        route = FlowRoute.from_wire(packet["route"])
+        # Runner-first rollout still receives pre-37 packets with a cheap tier.
+        # Pre-review uses the full tier and its fallbacks (spec 101 FR-005).
+        route = dataclasses.replace(FlowRoute.from_wire(packet["route"]), cheap=None)
 
         def without_review(outcome: Outcome) -> Outcome:
             # Refused jobs carry the configured engine without starting a CLI.
@@ -959,6 +961,10 @@ def make_pre_review_executor(
                         spec_dir = stage_review_spec(
                             pathlib.Path(spec_root), packet, sink
                         )
+                        if spec_dir is not None:
+                            pre_review_builtin.share_spec(
+                                pathlib.Path(spec_root), settings
+                            )
                         review_env = {
                             **genv,
                             review_bash_guard.REPO_ENV: repo,

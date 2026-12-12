@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import stat
 import subprocess
 import sys
@@ -20,6 +21,8 @@ from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.routing import FlowRoute
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.executor.telemetry import ListSink
+from autop_runner.isolation import SHARED, Isolation
+from tests.test_spec_inputs import packet as spec_packet
 
 SHA = "a" * 40
 ROUTE = {
@@ -202,6 +205,7 @@ def executor_harness(monkeypatch, tmp_path):
             custom_calls.append(
                 {
                     "provider": route.full.provider,
+                    "route": route,
                     "text": text,
                     "kind": review_kwargs.get("kind"),
                 }
@@ -212,7 +216,7 @@ def executor_harness(monkeypatch, tmp_path):
 
     monkeypatch.setattr(prv, "make_reviewer", make_custom)
 
-    def execute(route):
+    def execute(route, *, spec=None, **settings_overrides):
         packet = {
             **PACKET,
             "route": route,
@@ -222,6 +226,7 @@ def executor_harness(monkeypatch, tmp_path):
             },
             "conventions": {},
             "bots": {},
+            "spec": spec,
         }
         session = SimpleNamespace(
             job={"job_id": "job-13"},
@@ -229,11 +234,88 @@ def executor_harness(monkeypatch, tmp_path):
             abort=threading.Event(),
             sink=ListSink,
         )
-        settings = RuntimeSettings(state_dir=tmp_path / "state", job_timeout_seconds=30)
+        settings = RuntimeSettings(
+            state_dir=tmp_path / "state",
+            job_timeout_seconds=30,
+            **settings_overrides,
+        )
         outcome = prv.make_pre_review_executor(SimpleNamespace(), settings)(session)
         return outcome, list(custom_calls)
 
     return execute
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "gemini"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_executor_legacy_cheap_tier_uses_full_route(
+    executor_harness, monkeypatch, provider, enabled
+):
+    invoked = []
+
+    def builtin(route, *args, **kwargs):
+        invoked.append(route.full)
+        return built.BuiltinResult(findings="inspect app.py")
+
+    monkeypatch.setattr(built, "run_builtin", builtin)
+    monkeypatch.setattr(built, "run_codex_builtin", builtin)
+    route = {
+        **ROUTE,
+        "full": {"provider": provider, "model": "full", "effort": "high"},
+        "cheap": {"provider": "claude", "model": "cheap", "effort": "low"},
+    }
+
+    outcome, custom = executor_harness(route, pre_review_builtin=enabled)
+
+    assert outcome.detail["pre_review"]["verdict"] == "APPROVE"
+    assert [cfg.model for cfg in invoked] == (
+        ["full"] if enabled and provider != "gemini" else []
+    )
+    assert custom and all(call["route"].cheap is None for call in custom)
+    assert all(call["route"].full.model == "full" for call in custom)
+    assert route["cheap"]["model"] == "cheap"  # packet is not mutated
+
+
+@pytest.mark.parametrize("separate", [True, False])
+def test_executor_spec_access_includes_root_and_nested_inputs(
+    executor_harness, monkeypatch, separate
+):
+    from autop_runner.executor.review import stage_review_spec
+
+    monkeypatch.setattr(prv, "stage_review_spec", stage_review_spec)
+    boundary = (
+        Isolation("separate", os.getuid() + 1, os.getgid()) if separate else SHARED
+    )
+    files = spec_packet({"inputs/nested/context.md": "full pinned input"})
+    roots = []
+
+    def builtin(route, *args, **kwargs):
+        spec_dir = pathlib.Path(kwargs["env"][prv.review_bash_guard.SPEC_DIR_ENV])
+        root = spec_dir.parent.parent
+        roots.append(root)
+        assert str(spec_dir) in kwargs["environment"]
+        assert {p: (spec_dir / p).read_bytes().decode() for p in files} == files
+        for path in [root, *root.rglob("*")]:
+            info = path.stat()
+            expected = (
+                (0o750 if path.is_dir() else 0o640)
+                if separate
+                else (0o700 if path.is_dir() else 0o600)
+            )
+            assert stat.S_IMODE(info.st_mode) == expected, path
+            assert info.st_uid == os.getuid()
+            if separate:
+                assert info.st_uid != boundary.agent_uid
+                assert info.st_gid == boundary.gid
+                # The separate UID uses group permissions: can read/traverse,
+                # cannot modify files or create, rename or delete entries.
+                assert (info.st_mode >> 3) & 0o7 == (0o5 if path.is_dir() else 0o4)
+        return built.BuiltinResult(run=RunOutcome(True, "VERDICT: APPROVE"))
+
+    monkeypatch.setattr(built, "run_builtin", builtin)
+    outcome, _ = executor_harness(ROUTE, spec={"files": files}, isolation=boundary)
+
+    assert outcome.detail["pre_review"]["verdict"] == "APPROVE"
+    assert roots and all(not root.exists() for root in roots)
 
 
 def test_turn1_argv_and_guards(fake_claude):
@@ -845,6 +927,7 @@ def test_run1_failure_runs_custom(monkeypatch, tmp_path):
         ),
     ],
 )
+@pytest.mark.parametrize("legacy_cheap", [False, True])
 def test_executor_exhaustion_rechooses_engine_for_fallback_runtime(
     executor_harness,
     monkeypatch,
@@ -853,6 +936,7 @@ def test_executor_exhaustion_rechooses_engine_for_fallback_runtime(
     expected_path,
     expected_reason,
     custom_provider,
+    legacy_cheap,
 ):
     invoked = []
 
@@ -896,6 +980,9 @@ def test_executor_exhaustion_rechooses_engine_for_fallback_runtime(
             }
         ],
     }
+
+    if legacy_cheap:
+        route["cheap"] = {"provider": primary, "model": "cheap", "effort": "low"}
 
     outcome, custom_calls = executor_harness(route)
 
