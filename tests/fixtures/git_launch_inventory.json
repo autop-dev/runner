@@ -132,12 +132,12 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "414c0b89591721c83d6d9a536c9dd46d083ff96075ac07d681c6e70146093d13",
-    "reason": "Git delegates to inspected gitops/read_repos; provider version and built-in turns use agent isolation and the runtime review guard; refused jobs attach metadata without launching a provider."
+    "sha256": "3ec01283dff55a53dcb012d0240a339c6a51ea2a277174cef4fdce48708e929c",
+    "reason": "Git delegates to inspected gitops/read_repos; provider version and built-in turns use agent isolation and the runtime review guard; refused jobs attach metadata without launching a provider. Prepared verdicts require the strict first line before parsing or repair; no execution boundary changes."
   },
   "executor/pre_review_builtin.py": {
-    "sha256": "b6a3adf93c61706a6273b8c8552ddafc5cd8fc6d62ecd7caa62bd3e3425da610",
-    "reason": "Provider turns delegate to the existing isolated runtime with review_only guards; no runner Git or independent subprocess is launched."
+    "sha256": "687e51cfd603d9d7c56637beb9c8b104fd3d2706acbde42354187af0c6add89b",
+    "reason": "Provider turns delegate to the existing isolated runtime with review_only guards; no runner Git or independent subprocess is launched. Exclusion filtering reconciles only valid verdict text; no argv, environment or guard changes."
   },
   "executor/pre_review_outcome.py": {
     "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",

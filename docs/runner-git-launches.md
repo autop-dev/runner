@@ -49,6 +49,11 @@ and optional PR-base fetches under the clone's repository lock through
 
 ## Other subprocess and shell surfaces
 
+PR #16's FR-009 review repair validates the prepared verdict before parsing
+or repair and reconciles the verdict after excluding findings. These changes
+only inspect review text; provider argv, inherited environments, isolation,
+review guards and runner Git entry points are unchanged.
+
 `setup/isolation_migrate.py:_OWNERSHIP_SCRIPT` is a one-off **root** migration
 in a disposable container before runner jobs start. It writes
 `core.sharedRepository` on host clones. It is outside FR-010's runner-account

@@ -105,14 +105,23 @@ def builtin_verdict_prompt(
 
 
 def _drop_skipped_findings(text: str, patterns: tuple[str, ...]) -> str:
-    if not patterns:
+    if not patterns or not rd.has_strict_first_line_verdict(text):
         return text
     kept = []
+    dropped = False
     for line in text.splitlines():
         match = _FINDING_PATH.match(line)
         if match and rd.review_skip_matches(match.group("path"), patterns):
+            dropped = True
             continue
         kept.append(line)
+    if dropped:
+        # Excluded blockers cannot keep a fully covered review in draft.
+        # compute_pre_review still rejects truncated verdict context.
+        verdict = (
+            "REQUEST_CHANGES" if rubric.has_blocking("\n".join(kept)) else "APPROVE"
+        )
+        kept[0] = f"VERDICT: {verdict}"
     return "\n".join(kept)
 
 

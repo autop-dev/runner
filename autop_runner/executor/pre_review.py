@@ -608,6 +608,8 @@ def compute_pre_review(
                 run=prepared,
             )
         healthy = True
+        if not rd.has_strict_first_line_verdict(prepared.result):
+            return fail_open("reviewer returned no verdict line")
         results.append(rd.parse_verdict(prepared.result, strict=True))
     else:
         context = rd.build_context(repo, pr, env=env)

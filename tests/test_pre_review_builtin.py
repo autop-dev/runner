@@ -136,6 +136,41 @@ def fake_claude(tmp_path, monkeypatch):
     return invoke
 
 
+@pytest.fixture
+def settle_pre_review(monkeypatch, tmp_path):
+    monkeypatch.setattr(prv.rd, "pr_head_sha", lambda *args, **kwargs: SHA)
+    monkeypatch.setattr(prv, "pre_review_fix", lambda *args: pytest.fail("repair ran"))
+    repair = prv.RepairContext(
+        repo="o/r",
+        pr=13,
+        branch="feat/issue-13",
+        repo_dir=tmp_path,
+        env={},
+        settings=RuntimeSettings(state_dir=tmp_path / "state"),
+        route=FlowRoute.from_wire(
+            {
+                "flow": "implement",
+                "full": {"provider": "claude", "model": "opus"},
+            }
+        ),
+        conventions=prv.Conventions(),
+        coder_bot="autop-coder[bot]",
+    )
+
+    def settle(result):
+        assert result.run is not None
+        return prv.compute_pre_review(
+            PACKET,
+            "o/r",
+            review=lambda *args, **kwargs: pytest.fail("custom reviewer ran"),
+            repair=repair,
+            env={},
+            prepared_review=(result.run, result.truncated),
+        )
+
+    return settle
+
+
 def test_turn1_argv_and_guards(fake_claude):
     result, calls = fake_claude(["important: inspect app.py", "VERDICT: APPROVE"])
 
@@ -155,7 +190,9 @@ def test_turn1_argv_and_guards(fake_claude):
     assert "ultra" not in flattened
 
 
-def test_turn2_resumes_session_with_spec_scope_and_rubric(fake_claude):
+def test_turn2_resumes_session_with_spec_scope_and_rubric(
+    fake_claude, settle_pre_review
+):
     result, calls = fake_claude(
         [
             "important: inspect app.py",
@@ -168,6 +205,11 @@ def test_turn2_resumes_session_with_spec_scope_and_rubric(fake_claude):
     assert result.run is not None
     assert "generated bug" not in result.run.result
     assert "app.py:1" in result.run.result
+    block = settle_pre_review(result)
+    assert block["result"] == "verdict"
+    assert block["verdict"] == "APPROVE"
+    assert block["blockers"] is False
+    assert "coverage" not in block
     second = calls[1]
     assert second["argv"][second["argv"].index("--resume") + 1] == "session-13"
     for expected in (
@@ -273,6 +315,42 @@ def test_reformat_retry_resumes_session(fake_claude):
         assert call["argv"][call["argv"].index("--resume") + 1] == "session-13"
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "The implementation looks good.",
+        "The implementation needs changes.\n- [BLOCKING] app.py:1 — bug",
+        "- [BLOCKING] generated/api.py:1 — excluded\nVERDICT: APPROVE",
+    ],
+)
+def test_invalid_reformat_response_fails_open(fake_claude, settle_pre_review, reply):
+    result, calls = fake_claude(["important: inspect app.py", reply, reply])
+
+    assert len(calls) == 3
+    assert "Required reformat retry" in calls[2]["prompt"]
+    block = settle_pre_review(result)
+    assert block["result"] == "fail_open"
+    assert block["reason"] == "reviewer returned no verdict line"
+    assert block["reviewer_healthy"] is True
+    assert "verdict" not in block
+
+
+def test_skip_files_preserves_remaining_blockers(fake_claude):
+    result, _calls = fake_claude(
+        [
+            "important: inspect app.py",
+            "VERDICT: REQUEST_CHANGES\n"
+            "- [BLOCKING] generated/api.py:1 — generated bug\n"
+            "- [BLOCKING] app.py:1 — remaining bug",
+        ]
+    )
+
+    assert result.run is not None
+    assert "generated bug" not in result.run.result
+    assert "remaining bug" in result.run.result
+    assert result.run.result.startswith("VERDICT: REQUEST_CHANGES\n")
+
+
 def test_scoped_round_reports_prior_findings(fake_claude):
     result, calls = fake_claude(
         [
@@ -341,10 +419,19 @@ def test_checkout_failure_runs_custom(monkeypatch, tmp_path):
     assert engine["reason"] == "review checkout failed: fetch: missing head"
 
 
-def test_truncated_turn2_context_is_partial(fake_claude, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        "VERDICT: APPROVE",
+        "VERDICT: REQUEST_CHANGES\n- [BLOCKING] generated/api.py:1 — generated bug",
+    ],
+)
+def test_truncated_turn2_context_is_partial(
+    fake_claude, monkeypatch, tmp_path, verdict
+):
     packet = {**PACKET, "anchors": ["=== SPEC ===\n" + "x" * 20_000]}
     result, _calls = fake_claude(
-        ["important: inspect app.py", "VERDICT: APPROVE"],
+        ["important: inspect app.py", verdict],
         packet=packet,
         review_input_safety_margin_chars=1_047_000,
     )
@@ -377,6 +464,7 @@ def test_truncated_turn2_context_is_partial(fake_claude, monkeypatch, tmp_path):
     )
 
     assert block["verdict"] == "REQUEST_CHANGES"
+    assert block["blockers"] is False
     assert block["coverage"] == {
         "partial": True,
         "reason": "built-in verdict context truncated",
