@@ -188,7 +188,7 @@
     "reason": "Provider analyst app-server/version launch; audit Git callbacks execute separately via hardened AuditTools."
   },
   "executor/review.py": {
-    "sha256": "8fd9b8335f1a6a86b2869d140260405409bc76b99c7c784d6ff4d77fdc22e3ed",
+    "sha256": "809c8dc8bb095df1099bc7949682b90b36c0b8e08b3138334aa65a6ebfee0d60",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/review_checkout.py": {

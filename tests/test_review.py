@@ -980,3 +980,14 @@ def test_a_login_fault_note_never_carries_the_run_result():
     note = rd.reviewer_failure_detail(fault, fault.result, cap=8, flow="PR review")
     assert "ECHOED PROMPT TEXT" not in note
     assert "Provider login refused (codex)" in note
+
+
+def test_a_checkout_review_runs_the_changed_tests_and_an_inline_one_does_not():
+    # control C100 (atc#27): a regression test that crashed on first run was
+    # only found after the repair rounds were spent.
+    with_checkout = rv.environment_paragraph(SHA, pathlib.Path("/tmp/review"))
+    assert rv.TEST_RUN_PARAGRAPH in with_checkout
+    assert "Never modify tracked files" in with_checkout
+    assert "not the full suite" in rv.TEST_RUN_PARAGRAPH
+    assert "never block only because tests could not run" in rv.TEST_RUN_PARAGRAPH
+    assert rv.TEST_RUN_PARAGRAPH not in rv.environment_paragraph(SHA, None)
