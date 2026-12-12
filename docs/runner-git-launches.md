@@ -49,6 +49,12 @@ and optional PR-base fetches under the clone's repository lock through
 
 ## Other subprocess and shell surfaces
 
+PR #17's US4 S1 repair uses Codex native review's supported `-c` overrides
+for the model, read-only sandbox and disabled approvals; exec-only flags are
+removed. Sandbox/approval and login-shell/snapshot restrictions follow route
+overrides. The existing guarded PATH, isolation, supervised provider process
+and runner Git entry points are unchanged (R071).
+
 PR #16's FR-009 review repair validates the prepared verdict before parsing
 or repair and reconciles the verdict after excluding findings. These changes
 only inspect review text; provider argv, inherited environments, isolation,

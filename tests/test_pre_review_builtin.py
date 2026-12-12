@@ -658,7 +658,10 @@ def test_executor_builtin_timeout_uses_custom_with_reason(
     assert custom_calls[0]["provider"] == "codex"
 
 
-def test_codex_two_run_argv_and_findings_anchor(tmp_path, monkeypatch):
+@pytest.mark.parametrize("effort,native", [("medium", "medium"), ("max", "xhigh")])
+def test_codex_two_run_argv_and_findings_anchor(
+    tmp_path, monkeypatch, executor_harness, effort, native
+):
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
@@ -666,9 +669,29 @@ def test_codex_two_run_argv_and_findings_anchor(tmp_path, monkeypatch):
     script = tmp_path / "codex"
     script.write_text(
         f"#!{sys.executable}\n"
-        "import json, os, pathlib, sys\n"
-        "pathlib.Path(os.environ['FAKE_CODEX_LOG']).write_text(json.dumps(sys.argv[1:]))\n"
-        "print('important: inspect app.py')\n"
+        + """
+import argparse, json, os, pathlib, sys, tomllib
+
+# Codex 0.174.0 review grammar: reject exec-only flags before emitting findings.
+parser = argparse.ArgumentParser(allow_abbrev=False)
+review = parser.add_subparsers(dest="command", required=True).add_parser(
+    "review", allow_abbrev=False
+)
+review.add_argument("--base", required=True)
+review.add_argument("-c", "--config", action="append", default=[])
+args = parser.parse_args()
+config = {}
+for override in args.config:
+    config.update(tomllib.loads(override))
+assert config["sandbox_mode"] == "read-only"
+assert config["approval_policy"] == "never"
+assert config["allow_login_shell"] is False
+assert config["features"]["shell_snapshot"] is False
+pathlib.Path(os.environ["FAKE_CODEX_LOG"]).write_text(json.dumps({
+    "argv": sys.argv[1:], "config": config, "cwd": os.getcwd()
+}))
+print("important: inspect app.py")
+"""
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     env = {
@@ -685,8 +708,18 @@ def test_codex_two_run_argv_and_findings_anchor(tmp_path, monkeypatch):
             "full": {
                 "provider": "codex",
                 "model": "gpt-test",
-                "effort": "medium",
+                "effort": effort,
                 "max_turns": 12,
+                "extra_args": [
+                    "-c",
+                    'sandbox_mode="workspace-write"',
+                    "-c",
+                    'approval_policy="on-request"',
+                    "-c",
+                    "allow_login_shell=true",
+                    "-c",
+                    "features.shell_snapshot=true",
+                ],
             },
         }
     )
@@ -701,11 +734,14 @@ def test_codex_two_run_argv_and_findings_anchor(tmp_path, monkeypatch):
         cancel=threading.Event(),
     )
 
+    assert result.reason == ""
     assert result.findings == "important: inspect app.py"
-    argv = json.loads(log.read_text())
+    call = json.loads(log.read_text())
+    argv = call["argv"]
     assert argv[:3] == ["review", "--base", "origin/epic/101-pre-review-builtin"]
-    assert argv[argv.index("--sandbox") + 1] == "read-only"
-    assert 'model_reasoning_effort="medium"' in argv
+    assert call["cwd"] == str(repo)
+    assert call["config"]["model"] == "gpt-test"
+    assert call["config"]["model_reasoning_effort"] == native
     chunks, _oversized, why = prv._pre_review_chunks(
         PACKET,
         DRAFT_CONTEXT,
@@ -716,6 +752,29 @@ def test_codex_two_run_argv_and_findings_anchor(tmp_path, monkeypatch):
     assert all(
         "=== BUILT-IN REVIEW FINDINGS ===\nimportant: inspect app.py" in chunk.context
         for chunk in chunks
+    )
+
+    # Keep the actual CLI boundary in the executor acceptance path too: an
+    # argument rejection must not masquerade as a successful two-run review.
+    monkeypatch.setattr(
+        prv.read_repos,
+        "job_context",
+        lambda *args, **kwargs: nullcontext((env, [], None)),
+    )
+    outcome, custom_calls = executor_harness(
+        {
+            "flow": "pre_review",
+            "full": {"provider": "codex", "model": "gpt-test", "effort": effort},
+        }
+    )
+    engine = outcome.detail["pre_review"]["engine"]
+    assert engine["path"] == "two_run"
+    assert engine["reason"] == ("max clamped to xhigh" if effort == "max" else "")
+    assert engine["effort"] == effort and engine["native"] == native
+    assert len(custom_calls) == 1
+    assert (
+        "=== BUILT-IN REVIEW FINDINGS ===\nimportant: inspect app.py"
+        in custom_calls[0]["text"]
     )
 
 

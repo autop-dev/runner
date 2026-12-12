@@ -346,23 +346,26 @@ def run_external_agent(
 
         if provider == "codex" and codex_review_base:
             native_effort = "xhigh" if effort == "max" else effort
+            # `review` does not accept exec's sandbox/model/config-isolation
+            # or output flags. Use its supported TOML overrides instead.
             cmd = [
                 binary,
                 "review",
                 "--base",
                 codex_review_base,
-                "--sandbox",
-                "read-only",
-                "--ignore-user-config",
-                "--color",
-                "never",
             ]
             if model:
-                cmd += ["--model", model]
+                cmd += ["-c", f"model={json.dumps(model)}"]
             if native_effort:
                 cmd += ["-c", f'model_reasoning_effort="{native_effort}"']
             cmd += extra_args
+            # Apply isolation after route overrides: review must never gain
+            # write access or request approval to escape its sandbox.
             cmd += [
+                "-c",
+                'sandbox_mode="read-only"',
+                "-c",
+                'approval_policy="never"',
                 "-c",
                 "allow_login_shell=false",
                 "-c",

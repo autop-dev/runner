@@ -72,8 +72,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/external.py": {
-    "sha256": "c2e1e5aa5b9ae3f94d43c5a50149b1b738ef331b9b28976113ca4069cf187834",
-    "reason": "Generated Git/gh guards are agent-only; native Codex review is a supervised provider invocation with the read-only sandbox and guarded PATH, not runner Git."
+    "sha256": "18dcd6ce509c52b9924d52047b6c54b9004fb174a1910b1443bf6f9ebbc37b9e",
+    "reason": "Generated Git/gh guards are agent-only; native Codex review uses supported config overrides enforcing read-only mode and disabled approvals after route args, within the unchanged supervised provider boundary and guarded PATH (R071), not runner Git."
   },
   "executor/fixes.py": {
     "sha256": "804073dbf001e76f3cff2846ed4b9c6f87bc71cf3112c059c657db702226055e",
