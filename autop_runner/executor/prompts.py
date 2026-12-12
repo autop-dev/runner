@@ -9,7 +9,8 @@ the question label, the comment marker, the compliance markers and the spec
 staging directory. C15 requires a self-review loop before draft publication,
 then independent pre-review/repair before ready. C12's deferred publication
 contract remains only for older packets; human handoffs retain the core rules.
-C17 moves test execution after implementation and self-review fixes.
+C17 moves test execution after implementation and self-review fixes. C101 drops
+the coder's dedicated code review when the plane says a pre-review follows.
 """
 
 from __future__ import annotations
@@ -143,8 +144,50 @@ CODING_CONTRACT = (
 )
 
 
+# The coder's own dedicated review before the draft (C15). It stays the only
+# independent-style check where no pre-review follows.
+_FULL_SELF_REVIEW = (
+    "Then run the host's dedicated high-effort "
+    "code-review capability on the final diff and record its results as self-review "
+    "section inside the evidence block; under Claude Code use `/code-review high` and "
+    "its `ReportFindings` output; on a runtime without one, make a clearly separated "
+    "second full-diff review pass and record its findings the same way. "
+    "Verify every finding against the code before "
+    "changing it. Self-review is bounded to at most three high-effort review "
+    "passes: after a pass, fix its justified findings and review the final diff "
+    "again only when that pass reported a blocking finding (a defect in "
+    "production behaviour, security, tenancy, secrets or an acceptance "
+    "criterion) and a pass remains. Otherwise commit nothing more for review "
+    "findings: list the remaining non-blocking findings as follow-ups in the "
+    "PR body and continue. The hard deadline is the Unix time in "
+    "`$AUTOP_RUN_DEADLINE` and the runner stops the final test gate up to five "
+    "minutes before it: when less than 20 minutes remain, start no new review "
+)
+
+# control C101: a configured pre-review runs the provider's built-in code
+# review on the draft with a second model and returns blockers for repair. The
+# coder running the same review first is duplicate work, so it only fixes what
+# its own full-diff read and compliance table find.
+_LEAN_SELF_REVIEW = (
+    "That one read is the whole self-review: do not run `/code-review`, a review "
+    "subagent or another full-diff review pass, because an independent pre-review "
+    "by a separate reviewer runs a dedicated code review on the draft and returns "
+    "blocking findings for repair. Verify every problem you found against the code "
+    "and fix the justified blocking ones (a defect in production behaviour, "
+    "security, tenancy, secrets or an acceptance criterion) before publishing; "
+    "list the remaining non-blocking findings as follow-ups in the PR body and "
+    "continue. The hard deadline is the Unix time in "
+    "`$AUTOP_RUN_DEADLINE` and the runner stops the final test gate up to five "
+    "minutes before it: when less than 20 minutes remain, cut short that review "
+)
+
+
 def implement_contract(
-    c: Conventions, *, defer_pr: bool = False, declared: object | None = None
+    c: Conventions,
+    *,
+    defer_pr: bool = False,
+    declared: object | None = None,
+    pre_review_follows: bool = False,
 ) -> str:
     return (
         "Read the issue. If the "
@@ -173,21 +216,8 @@ def implement_contract(
         "table: one row per FR/SC/acceptance scenario of this story (or per "
         "acceptance criterion for a legacy issue) with the test name or file:line "
         "as evidence and a status of `PASS | MISSING`; fix every MISSING before "
-        "continuing. Then run the host's dedicated high-effort "
-        "code-review capability on the final diff and record its results as self-review "
-        "section inside the evidence block; under Claude Code use `/code-review high` and "
-        "its `ReportFindings` output; on a runtime without one, make a clearly separated "
-        "second full-diff review pass and record its findings the same way. "
-        "Verify every finding against the code before "
-        "changing it. Self-review is bounded to at most three high-effort review "
-        "passes: after a pass, fix its justified findings and review the final diff "
-        "again only when that pass reported a blocking finding (a defect in "
-        "production behaviour, security, tenancy, secrets or an acceptance "
-        "criterion) and a pass remains. Otherwise commit nothing more for review "
-        "findings: list the remaining non-blocking findings as follow-ups in the "
-        "PR body and continue. The hard deadline is the Unix time in "
-        "`$AUTOP_RUN_DEADLINE` and the runner stops the final test gate up to five "
-        "minutes before it: when less than 20 minutes remain, start no new review "
+        "continuing. "
+        + (_LEAN_SELF_REVIEW if pre_review_follows else _FULL_SELF_REVIEW)
         + (
             "pass. Then run the declared gates below once "
             if declared is not None

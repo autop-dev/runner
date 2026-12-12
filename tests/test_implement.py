@@ -282,6 +282,36 @@ def test_the_agent_commits_as_the_claimed_identity(world, scenario, subject):
     assert log == f"{name}|{email}|{name}|{email}|{subject}"
 
 
+@pytest.mark.parametrize(
+    ("packet", "full"),
+    [
+        ({}, True),  # an older plane, or a project without pre-review
+        ({"pre_review_follows": True}, False),
+        ({"pre_review_follows": "yes"}, True),  # malformed: keep the review
+    ],
+)
+def test_the_coders_review_guard_follows_the_prompt(world, monkeypatch, packet, full):
+    """Control C101: asking for no `/code-review` while the PreToolUse guard
+    still demands one would burn the guard's denials on every draft."""
+    from autop_runner.executor import implement
+
+    real = implement.run_flow_agent
+    seen = {}
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(implement, "run_flow_agent", spy)
+    r = world.run("pr", **packet)
+    assert r.report["action"] == "complete", r.report
+    prompt = (world.logs / "prompt.txt").read_text()
+    assert seen["pre_pr_review_guard"] is full
+    assert seen["publish_guard"] is True
+    assert ("use `/code-review high`" in prompt) is full
+    assert ("do not run `/code-review`" in prompt) is not full
+
+
 def test_the_prompt_is_the_core_contract_with_autop_conventions(world):
     world.run("pr")
     prompt = (world.logs / "prompt.txt").read_text()

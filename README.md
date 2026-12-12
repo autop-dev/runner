@@ -12,8 +12,9 @@ what Autop does, the architecture and how to get a first run.
 
 The issue lifecycle is **Implementation → self review loop → PR draft →
 PreReview and Fix → PR Ready for review → Review/Revise → CI/Request review
-if needed → Merge**. The coder repeats self-review and fixes, runs local gates,
-then opens a draft. When `pre_review` is configured, ATC schedules the second
+if needed → Merge**. The coder self-reviews and fixes, runs local gates, then
+opens a draft. That self-review is one read of its own diff when a pre-review
+follows, and a dedicated high-effort code review when none is configured. When `pre_review` is configured, ATC schedules the second
 model's review and any repair as a separate job. A repair requires a fresh
 review of the resulting commit; only independent approval of the current head
 allows ATC to mark the draft ready. Failures remain draft under the bounded

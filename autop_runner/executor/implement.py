@@ -565,6 +565,10 @@ def _run(
     base = gitops.base_branch(repo_dir, packet.get("base"), env=genv)
     declared, gate_facts = gatedecl.load(repo_dir, base)
     deferred = isinstance(packet.get("pre_review"), Mapping)
+    # control C101: the plane pre-reviews this draft, so neither the prompt nor
+    # the PreToolUse guard asks the coder for its own `/code-review high`. Any
+    # other value (an older plane, no pre-review) keeps the full self-review.
+    pre_review_follows = not deferred and packet.get("pre_review_follows") is True
     captured: dict[str, str] = {}
     sink = _CapturingSink(session.sink(), captured)
     cap = route.full.max_turns
@@ -647,7 +651,12 @@ def _run(
     prompt = with_contract(
         goal_packet,
         packet.get("prompt_append") or "",
-        implement_contract(conventions, defer_pr=deferred, declared=declared)
+        implement_contract(
+            conventions,
+            defer_pr=deferred,
+            declared=declared,
+            pre_review_follows=pre_review_follows,
+        )
         + " "
         + CODING_CONTRACT
         + " Do NOT merge. Interrupt only for restricted ops.",
@@ -679,7 +688,7 @@ def _run(
         evidence_key=session.job["job_id"],
         cancel=session.abort,
         publish_guard=not deferred,
-        pre_pr_review_guard=not deferred,
+        pre_pr_review_guard=not deferred and not pre_review_follows,
         publication_verifier=None
         if deferred
         else lambda: publication.verified_pushed_branch_sha(

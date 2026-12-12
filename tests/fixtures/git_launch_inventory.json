@@ -92,7 +92,7 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement.py": {
-    "sha256": "046173ec64202110da2d53760db92b3dc8f5dcea1cedacc180cfef4522744aec",
+    "sha256": "164e111bac2aa25c5480e3db16b192a6e2e10f84d8299016137128388ff11a6f",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement_credential_recovery.py": {
@@ -148,7 +148,7 @@
     "reason": "Runner Git callback: harden fresh clone; inspect/bind all existing-checkout commands."
   },
   "executor/prompts.py": {
-    "sha256": "b21ef58164ad8506d962ecc5a3c9995661807ae063cdbeee73eb9c4f8dd791c4",
+    "sha256": "f60ac23cee0d5946ea8c8e6b2ab54f31d14365513e1f18541ebb3e5647eafcc2",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/provider_auth.py": {
