@@ -43,6 +43,7 @@ class BuiltinResult:
     run: RunOutcome | None = None
     reason: str = ""
     truncated: bool = False
+    findings: str = ""
 
 
 def _prompt_parts(
@@ -182,7 +183,9 @@ def run_builtin(
             return BuiltinResult(run=turn1)
         return BuiltinResult(reason=f"built-in turn 1 failed: {turn1.headline()}")
     if not turn1.session_id:
-        return BuiltinResult(reason="built-in turn 1 returned no session")
+        return BuiltinResult(
+            reason="built-in turn 1 returned no session", findings=turn1.result
+        )
 
     prompt, truncated = builtin_verdict_prompt(
         packet,
@@ -209,14 +212,18 @@ def run_builtin(
     if not turn2.ok:
         if provider_exhaustion_reason(turn2):
             return BuiltinResult(run=turn2, truncated=truncated)
-        return BuiltinResult(reason=f"built-in verdict turn failed: {turn2.headline()}")
+        return BuiltinResult(
+            reason=f"built-in verdict turn failed: {turn2.headline()}",
+            findings=turn1.result,
+        )
     if not rd.has_strict_first_line_verdict(turn2.result):
         turn2 = verdict(prompt + _REFORMAT_RETRY)
         if not turn2.ok:
             if provider_exhaustion_reason(turn2):
                 return BuiltinResult(run=turn2, truncated=truncated)
             return BuiltinResult(
-                reason=f"built-in verdict reformat failed: {turn2.headline()}"
+                reason=f"built-in verdict reformat failed: {turn2.headline()}",
+                findings=turn1.result,
             )
     filtered = _drop_skipped_findings(
         turn2.result, tuple(str(value) for value in packet.get("skip_files") or ())
@@ -224,3 +231,53 @@ def run_builtin(
     return BuiltinResult(
         dataclasses.replace(turn2, result=filtered), truncated=truncated
     )
+
+
+def run_codex_builtin(
+    route: FlowRoute,
+    settings: RuntimeSettings,
+    checkout: pathlib.Path,
+    packet: Mapping[str, Any],
+    *,
+    env: dict,
+    sink,
+    evidence_key: str,
+    cancel,
+) -> BuiltinResult:
+    """Run Codex's native read-only review and return its findings for run 2."""
+    cfg, effort = route.full, route.full.effort or "high"
+    base = str((packet.get("pr") or {}).get("base") or "")
+    if not base:
+        return BuiltinResult(reason="PR base missing for built-in review")
+    if effort not in _EFFORTS:
+        return BuiltinResult(reason=f"unsupported built-in effort: {effort}")
+    if any(
+        value.split("=", 1)[0] in {"--fix", "--comment"} for value in cfg.extra_args
+    ):
+        return BuiltinResult(reason="unsafe built-in review argument refused")
+    run = reclassified(
+        run_agent(
+            checkout,
+            "",
+            settings=settings,
+            max_turns=cfg.max_turns,
+            model=cfg.model,
+            provider="codex",
+            backend=cfg.backend,
+            effort=effort,
+            extra_args=list(cfg.extra_args),
+            env=env,
+            sink=sink,
+            evidence_key=evidence_key,
+            cancel=cancel,
+            review_only=True,
+            timeout_seconds=route.timeout_seconds or settings.job_timeout_seconds,
+            codex_review_base=f"origin/{base}",
+        ),
+        "codex",
+    )
+    if run.ok:
+        return BuiltinResult(findings=run.result)
+    if provider_exhaustion_reason(run):
+        return BuiltinResult(run=run)
+    return BuiltinResult(reason=f"built-in turn 1 failed: {run.headline()}")

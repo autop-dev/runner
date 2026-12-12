@@ -45,6 +45,7 @@ from autop_runner.executor.telemetry import (
 from autop_runner.executor.transport import (
     PYTEST_PROGRESS_ENV,
     PYTEST_PROGRESS_FILE,
+    PromptTransport,
     PytestGateWatchdog,
     feed_stdin,
     is_stdin_invocation_fault,
@@ -280,6 +281,7 @@ def run_external_agent(
     capture_run_dump: bool = False,
     inject_runner_env: bool = True,
     scratch: str = "",
+    codex_review_base: str = "",
 ) -> RunOutcome:
     """Run a non-Claude CLI headlessly with JSONL telemetry and safety guards.
 
@@ -342,7 +344,31 @@ def run_external_agent(
             settings, run_env, guard_dir
         )
 
-        if provider == "codex":
+        if provider == "codex" and codex_review_base:
+            native_effort = "xhigh" if effort == "max" else effort
+            cmd = [
+                binary,
+                "review",
+                "--base",
+                codex_review_base,
+                "--sandbox",
+                "read-only",
+                "--ignore-user-config",
+                "--color",
+                "never",
+            ]
+            if model:
+                cmd += ["--model", model]
+            if native_effort:
+                cmd += ["-c", f'model_reasoning_effort="{native_effort}"']
+            cmd += extra_args
+            cmd += [
+                "-c",
+                "allow_login_shell=false",
+                "-c",
+                "features.shell_snapshot=false",
+            ]
+        elif provider == "codex":
             cmd = [
                 binary,
                 "exec",
@@ -380,8 +406,12 @@ def run_external_agent(
             cmd = [binary]
 
         try:
-            transport = prompt_transport(
-                provider, prompt, temp_path, mode=settings.prompt_transport
+            transport = (
+                PromptTransport([], None)
+                if codex_review_base
+                else prompt_transport(
+                    provider, prompt, temp_path, mode=settings.prompt_transport
+                )
             )
         except (OSError, ValueError) as exc:
             log.error("%s prompt transport failed: %r", provider, exc)
@@ -391,9 +421,9 @@ def run_external_agent(
                 )
             )
 
-        if provider == "codex":
+        if provider == "codex" and not codex_review_base:
             cmd += transport.argv_tail
-        else:  # gemini
+        elif provider == "gemini":
             cmd += [*transport.argv_tail, "--output-format", "stream-json"]
             if review_only:
                 cmd += ["--approval-mode", "plan"]
@@ -520,6 +550,8 @@ def run_external_agent(
         try:
             for line in proc.stdout:
                 lines.append(line)
+                if codex_review_base:
+                    continue
                 try:
                     evt = json.loads(line)
                 except ValueError:
@@ -541,6 +573,8 @@ def run_external_agent(
                             sink.update(**row)
                             last_row = row
             proc.wait()
+            if codex_review_base:
+                state["result"] = "".join(lines).strip()
         finally:
             if token_broker is not None:
                 token_broker.forget_session(proc.pid)

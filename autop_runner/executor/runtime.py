@@ -189,6 +189,7 @@ def run_agent(
     capture_run_dump: bool = False,
     inject_runner_env: bool = True,
     scratch: str = "",
+    codex_review_base: str = "",
     flow: str = "",
     _publication_correction_attempted: bool = False,
     _mobile_lease_active: bool = False,
@@ -329,7 +330,7 @@ def run_agent(
     )
     disallowed_tools = disallowed_tools or settings.disallowed_tools
     provider = (provider or "claude").strip().lower()
-    if not prompt or not prompt.strip():
+    if (not prompt or not prompt.strip()) and not codex_review_base:
         return RunOutcome(False, "empty agent prompt", subtype="spawn_failed")
     if backend and str(backend).strip():
         # D34: a non-native backend would require the runner to read and
@@ -395,6 +396,7 @@ def run_agent(
             capture_run_dump=capture_run_dump,
             inject_runner_env=inject_runner_env,
             scratch=scratch,
+            codex_review_base=codex_review_base,
         )
         return complete(outcome)
     if provider != "claude":

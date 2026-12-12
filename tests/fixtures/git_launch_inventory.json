@@ -72,8 +72,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/external.py": {
-    "sha256": "515398d35379e406268a7e60f0be8b69ddda078e9624911ed3880383d9d771c0",
-    "reason": "Generated Git/gh guards are agent-only; provider invocation delegates to runtime, and effort clamping only changes provider argv."
+    "sha256": "c2e1e5aa5b9ae3f94d43c5a50149b1b738ef331b9b28976113ca4069cf187834",
+    "reason": "Generated Git/gh guards are agent-only; native Codex review is a supervised provider invocation with the read-only sandbox and guarded PATH, not runner Git."
   },
   "executor/fixes.py": {
     "sha256": "804073dbf001e76f3cff2846ed4b9c6f87bc71cf3112c059c657db702226055e",
@@ -132,12 +132,12 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "3ec01283dff55a53dcb012d0240a339c6a51ea2a277174cef4fdce48708e929c",
-    "reason": "Git delegates to inspected gitops/read_repos; provider version and built-in turns use agent isolation and the runtime review guard; refused jobs attach metadata without launching a provider. Prepared verdicts require the strict first line before parsing or repair; no execution boundary changes."
+    "sha256": "4fc8ecc2803d26329212c3cca6775ea3c1dcd729ac8105277108d354cfa35f86",
+    "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data."
   },
   "executor/pre_review_builtin.py": {
-    "sha256": "687e51cfd603d9d7c56637beb9c8b104fd3d2706acbde42354187af0c6add89b",
-    "reason": "Provider turns delegate to the existing isolated runtime with review_only guards; no runner Git or independent subprocess is launched. Exclusion filtering reconciles only valid verdict text; no argv, environment or guard changes."
+    "sha256": "c2a0ba1a62a0ad4232da477ec33a773eedde5911823927e8c56fbc3b50995eac",
+    "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes; no runner Git or independent subprocess is launched."
   },
   "executor/pre_review_outcome.py": {
     "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",
@@ -216,8 +216,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/runtime.py": {
-    "sha256": "94c69ce0fec4ef85ff1b43d7bdd75e63f274d4e5682f6deed81ae09c9902dfa0",
-    "reason": "Provider/agent execution uses account isolation; Claude effort only changes provider argv/environment and runner checkout inspection occurs after agent exit."
+    "sha256": "0f96d8439d53aadc25c8cee9ac36bb35c8befef166017bd2c9755944973b41e4",
+    "reason": "Provider/agent execution uses account isolation; Codex native review is an explicitly promptless provider mode and runner checkout inspection still occurs after agent exit."
   },
   "executor/runtime_prep.py": {
     "sha256": "f61eb4d2eba134aed71648649a109e19a864fdb0116954240184877e1c767345",

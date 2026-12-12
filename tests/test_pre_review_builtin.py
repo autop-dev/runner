@@ -17,7 +17,7 @@ from autop_runner.executor import pre_review as prv
 from autop_runner.executor import pre_review_builtin as built
 from autop_runner.executor import runtime
 from autop_runner.executor.outcome import RunOutcome
-from autop_runner.executor.routing import FlowRoute
+from autop_runner.executor.routing import AgentConfig, FlowRoute, run_flow_agent
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.executor.telemetry import ListSink
 
@@ -470,3 +470,167 @@ def test_truncated_turn2_context_is_partial(
         "reason": "built-in verdict context truncated",
     }
     assert block["invocations"] == 1
+
+
+def test_codex_two_run_argv_and_findings_anchor(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    log = tmp_path / "codex.json"
+    script = tmp_path / "codex"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, pathlib, sys\n"
+        "pathlib.Path(os.environ['FAKE_CODEX_LOG']).write_text(json.dumps(sys.argv[1:]))\n"
+        "print('important: inspect app.py')\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+        "FAKE_CODEX_LOG": str(log),
+    }
+    monkeypatch.setattr(
+        runtime.toolchain, "provision", lambda settings, cwd, env, sink=None: env
+    )
+    route = FlowRoute.from_wire(
+        {
+            "flow": "pre_review",
+            "full": {
+                "provider": "codex",
+                "model": "gpt-test",
+                "effort": "medium",
+                "max_turns": 12,
+            },
+        }
+    )
+    result = built.run_codex_builtin(
+        route,
+        RuntimeSettings(state_dir=tmp_path / "state", job_timeout_seconds=30),
+        repo,
+        PACKET,
+        env=env,
+        sink=None,
+        evidence_key="job-14",
+        cancel=threading.Event(),
+    )
+
+    assert result.findings == "important: inspect app.py"
+    argv = json.loads(log.read_text())
+    assert argv[:3] == ["review", "--base", "origin/epic/101-pre-review-builtin"]
+    assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert 'model_reasoning_effort="medium"' in argv
+    chunks, _oversized, why = prv._pre_review_chunks(
+        PACKET,
+        DRAFT_CONTEXT,
+        10_000,
+        builtin_findings=result.findings,
+    )
+    assert why == "" and chunks
+    assert all(
+        "=== BUILT-IN REVIEW FINDINGS ===\nimportant: inspect app.py" in chunk.context
+        for chunk in chunks
+    )
+
+
+def test_claude_without_session_takes_two_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        built,
+        "run_agent",
+        lambda *args, **kwargs: RunOutcome(True, "important: inspect app.py"),
+    )
+
+    result = built.run_builtin(
+        FlowRoute.from_wire(ROUTE),
+        RuntimeSettings(state_dir=tmp_path / "state"),
+        tmp_path,
+        PACKET,
+        env={},
+        sink=None,
+        evidence_key="job-14",
+        cancel=threading.Event(),
+        environment="read-only checkout",
+        append="",
+        review_context=DRAFT_CONTEXT,
+    )
+
+    assert result.run is None
+    assert result.findings == "important: inspect app.py"
+    assert result.reason == "built-in turn 1 returned no session"
+
+
+def test_run1_failure_runs_custom(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        built,
+        "run_agent",
+        lambda *args, **kwargs: RunOutcome(
+            False, "provider failed", subtype="error_during_execution"
+        ),
+    )
+    route = FlowRoute.from_wire(
+        {"flow": "pre_review", "full": {"provider": "codex", "effort": "high"}}
+    )
+
+    result = built.run_codex_builtin(
+        route,
+        RuntimeSettings(state_dir=tmp_path / "state"),
+        tmp_path,
+        PACKET,
+        env={},
+        sink=None,
+        evidence_key="job-14",
+        cancel=threading.Event(),
+    )
+
+    assert result.run is None and result.findings == ""
+    assert result.reason.startswith("built-in turn 1 failed:")
+
+
+def test_exhaustion_rechooses_engine_on_fallback(tmp_path):
+    route = FlowRoute(
+        "pre_review",
+        full=AgentConfig(provider="claude", model="sonnet"),
+        fallbacks=(AgentConfig(provider="codex", model="gpt-test"),),
+    )
+    engines = []
+
+    def run_one(cfg):
+        engines.append("session" if cfg.provider == "claude" else "two_run")
+        if cfg.provider == "claude":
+            return RunOutcome(
+                False,
+                "",
+                subtype="error_during_execution",
+                terminal_reason="rate limit exceeded",
+            )
+        return RunOutcome(True, "important: inspect app.py")
+
+    result = run_flow_agent(
+        route,
+        tmp_path,
+        "",
+        settings=RuntimeSettings(state_dir=tmp_path / "state"),
+        run_one=run_one,
+    )
+
+    assert result.ok
+    assert engines == ["session", "two_run"]
+
+
+def test_findings_truncated_to_input_limit():
+    packet = {**PACKET, "files": ["app.py"], "skip_files": []}
+    context = (
+        "PR summary\n\n=== DIFF ===\n"
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-old\n+new\n"
+    )
+    chunks, _oversized, why = prv._pre_review_chunks(
+        packet, context, 500, builtin_findings="finding " * 500
+    )
+
+    assert why == "" and chunks
+    assert all(prv.rcov.input_units(chunk.context) <= 500 for chunk in chunks)
+    assert all("BUILT-IN REVIEW FINDINGS" in chunk.context for chunk in chunks)
+    assert all(
+        "findings truncated to fit the input limit" in chunk.context for chunk in chunks
+    )
