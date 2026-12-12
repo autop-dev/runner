@@ -1044,9 +1044,9 @@ def make_pre_review_executor(
                                                     ),
                                                 )
                                                 return RunOutcome(True, "")
+                                            selected["truncated"] = result.truncated
                                             if result.run is not None:
                                                 return result.run
-                                            selected["truncated"] = result.truncated
                                             if result.findings:
                                                 selected.update(
                                                     path="two_run",

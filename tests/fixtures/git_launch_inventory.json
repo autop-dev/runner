@@ -132,7 +132,7 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "4fc8ecc2803d26329212c3cca6775ea3c1dcd729ac8105277108d354cfa35f86",
+    "sha256": "ddc063e7e091f09ac0af5eb4f435f1935c0dc8d8d2dc11fe172c5a60bd837b7f",
     "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data."
   },
   "executor/pre_review_builtin.py": {
