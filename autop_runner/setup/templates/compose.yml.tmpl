@@ -29,13 +29,12 @@ services:
       AUTOP_RUNNER_UID: "$uid"
       AUTOP_RUNNER_GID: "$gid"
       AUTOP_AGENT_UID: "$agent_uid"
-    volumes:
+${test_postgres_environment}    volumes:
       - $state:/home/autop/.autop
       - $agent_home:/home/autop/.claude
       - $codex_home:/home/autop/.codex
       - $repos_dir:$repos_dir
-    network_mode: bridge
-    cap_drop: [ALL]
+${runner_network}    cap_drop: [ALL]
     cap_add: [SETUID, SETGID]
     security_opt: ["no-new-privileges:true"]
     logging:
@@ -43,3 +42,4 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+${test_postgres_service}

@@ -42,7 +42,7 @@ from dataclasses import asdict, replace
 
 from autop_runner import __version__, credstore, gitenv, issues, skills
 from autop_runner.client import Incompatible, PlaneClient, PlaneError, Unauthorized
-from autop_runner.config import ConfigError, RunnerConfig
+from autop_runner.config import ConfigError, RunnerConfig, parse_test_postgres
 from autop_runner.mobile import probe as mobile_probe
 from autop_runner.protocol import PROTOCOL_MAX, PROTOCOL_MIN
 from autop_runner.setup import agentauth, hygiene, isolation_migrate
@@ -176,6 +176,18 @@ def _parser() -> argparse.ArgumentParser:
         "--no-self-update",
         action="store_true",
         help="with --upgrade: keep the installed autop command; re-pin and restart only",
+    )
+    tp = st.add_mutually_exclusive_group()
+    tp.add_argument(
+        "--test-postgres",
+        metavar="ENV",
+        help="offer jobs a disposable test PostgreSQL, its URL exported as ENV "
+        "(for example ATC_TEST_DATABASE_URL); kept across upgrades",
+    )
+    tp.add_argument(
+        "--no-test-postgres",
+        action="store_true",
+        help="stop offering the test PostgreSQL",
     )
     st.add_argument(
         "--yes", action="store_true", help="no questions: flags and environment only"
@@ -610,6 +622,10 @@ def cmd_run(args, config_path: pathlib.Path) -> int:
     except (ConfigError, credstore.CredentialError, ValueError) as exc:
         print(f"run: {exc}")
         return 1
+    from autop_runner import testdb
+
+    # Before anything snapshots the environment: jobs inherit it (control C99).
+    testdb.apply(cfg.test_postgres, mode, os.environ)
     from autop_runner.executor.agentprobe import Prober
     from autop_runner.executor.registry import build_executors
     from autop_runner.executor.settings import RuntimeSettings
@@ -694,6 +710,12 @@ def _enrolled_url(execution: str, home: pathlib.Path) -> str | None:
 
 
 def cmd_setup(args) -> int:
+    if args.test_postgres is not None:
+        try:
+            parse_test_postgres({"env": args.test_postgres})
+        except ConfigError as exc:
+            print(f"setup: --test-postgres: {exc}")
+            return 2
     home = args.home.expanduser().absolute()
     url = args.url or os.environ.get(ENV_URL) or _enrolled_url(args.execution, home)
     if not url:
@@ -717,6 +739,8 @@ def cmd_setup(args) -> int:
             no_self_update=args.no_self_update,
             profile=args.profile,
             flutter=args.flutter,
+            test_postgres_env=args.test_postgres,
+            no_test_postgres=args.no_test_postgres,
         )
     )
 

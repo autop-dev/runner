@@ -16,7 +16,7 @@ import re
 import string
 from collections.abc import Mapping, Sequence
 
-from autop_runner.config import SCHEMA_VERSION, MobileProfile
+from autop_runner.config import SCHEMA_VERSION, MobileProfile, TestPostgres
 
 ROOT = pathlib.Path("~/.autop").expanduser()
 # The one directory a container engine must be able to see (`--home`): the
@@ -91,6 +91,7 @@ def runner_json(
     runtimes: Sequence[str],
     repos_dir: pathlib.Path | None = None,
     mobile: MobileProfile | None = None,
+    test_postgres: TestPostgres | None = None,
 ) -> str:
     """The non-secret config, in the schema `RunnerConfig` validates. `repos_dir`,
     when given, lets the plane's `prepare_repo` jobs (D74) clone a policy repo
@@ -114,6 +115,8 @@ def runner_json(
             "java_home": str(mobile.java_home),
             "flutter": mobile.flutter,
         }
+    if test_postgres is not None:
+        payload["test_postgres"] = {"env": test_postgres.env}
     return json.dumps(payload, indent=2) + "\n"
 
 
@@ -125,6 +128,7 @@ def compose_yaml(
     uid: int,
     gid: int,
     agent_env: pathlib.Path,
+    test_postgres: TestPostgres | None = None,
 ) -> str:
     """Render the compose file, refusing anything but an immutable image
     reference: a registry digest (`repo@sha256:…`) or a local image ID
@@ -151,7 +155,70 @@ def compose_yaml(
         agent_home=spot.agent_home,
         codex_home=spot.codex_home,
         repos_dir=repos_dir,
+        **_test_postgres_parts(test_postgres),
     )
+
+
+# control C99: the container runner's test PostgreSQL. A project network (the
+# default bridge has no service DNS) keeps the runner's outbound HTTPS; the
+# database joins only an `internal` network: no published port, no route out.
+# tmpfs storage and fixed non-secret credentials: test suites drop and rebuild
+# their schema, so it must never hold anything worth keeping.
+TEST_POSTGRES_HOST = "test-postgres"
+TEST_POSTGRES_USER = "autop"
+TEST_POSTGRES_DB = "atc_test"
+_TEST_POSTGRES_SERVICE = """\
+  test-postgres:
+    image: postgres:17
+    restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=300", "-c", "fsync=off"]
+    environment:
+      POSTGRES_USER: autop
+      POSTGRES_PASSWORD: autop
+      POSTGRES_DB: atc_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    mem_limit: 1g
+    networks: [testdb]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "autop", "-d", "atc_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  egress: {}
+  testdb:
+    internal: true
+"""
+
+
+def test_postgres_url(host: str, port: int = 5432) -> str:
+    return (
+        f"postgresql://{TEST_POSTGRES_USER}:{TEST_POSTGRES_USER}@{host}:{port}/"
+        f"{TEST_POSTGRES_DB}"
+    )
+
+
+def _test_postgres_parts(test_postgres: TestPostgres | None) -> dict[str, str]:
+    if test_postgres is None:
+        return {
+            "test_postgres_environment": "",
+            "runner_network": "    network_mode: bridge\n",
+            "test_postgres_service": "",
+        }
+    url = test_postgres_url(TEST_POSTGRES_HOST)
+    return {
+        "test_postgres_environment": f'      {test_postgres.env}: "{url}"\n',
+        "runner_network": (
+            "    networks: [egress, testdb]\n"
+            "    depends_on:\n"
+            "      test-postgres:\n"
+            "        condition: service_healthy\n"
+        ),
+        "test_postgres_service": _TEST_POSTGRES_SERVICE,
+    }
 
 
 def make_private(directory: pathlib.Path) -> None:
