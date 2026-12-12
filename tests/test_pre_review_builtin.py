@@ -171,6 +171,71 @@ def settle_pre_review(monkeypatch, tmp_path):
     return settle
 
 
+@pytest.fixture
+def executor_harness(monkeypatch, tmp_path):
+    custom_calls = []
+    monkeypatch.setattr(prv, "clone_for", lambda *args: ("o/r", tmp_path, None))
+    monkeypatch.setattr(
+        prv.read_repos,
+        "job_context",
+        lambda *args, **kwargs: nullcontext(({}, [], None)),
+    )
+    monkeypatch.setattr(prv.credential_check, "preflight", lambda *args: None)
+    monkeypatch.setattr(prv, "stage_review_spec", lambda *args: tmp_path / "spec")
+    monkeypatch.setattr(prv.rd, "build_context", lambda *args, **kwargs: DRAFT_CONTEXT)
+    monkeypatch.setattr(prv.rd, "pr_head_sha", lambda *args, **kwargs: SHA)
+    monkeypatch.setattr(prv, "pre_review_fix", lambda *args: pytest.fail("repair ran"))
+    monkeypatch.setattr(
+        prv,
+        "_provider_cli_version",
+        lambda provider, *args: f"{provider} test",
+    )
+
+    @contextmanager
+    def checkout(*args, **kwargs):
+        yield SimpleNamespace(path=tmp_path, sha=SHA)
+
+    monkeypatch.setattr(prv, "head_checkout", checkout)
+
+    def make_custom(route, *args, **kwargs):
+        def review(text, **review_kwargs):
+            custom_calls.append(
+                {
+                    "provider": route.full.provider,
+                    "text": text,
+                    "kind": review_kwargs.get("kind"),
+                }
+            )
+            return RunOutcome(True, "VERDICT: APPROVE")
+
+        return review
+
+    monkeypatch.setattr(prv, "make_reviewer", make_custom)
+
+    def execute(route):
+        packet = {
+            **PACKET,
+            "route": route,
+            "fix_route": {
+                "flow": "implement",
+                "full": {"provider": "claude", "model": "opus"},
+            },
+            "conventions": {},
+            "bots": {},
+        }
+        session = SimpleNamespace(
+            job={"job_id": "job-13"},
+            packet=packet,
+            abort=threading.Event(),
+            sink=ListSink,
+        )
+        settings = RuntimeSettings(state_dir=tmp_path / "state", job_timeout_seconds=30)
+        outcome = prv.make_pre_review_executor(SimpleNamespace(), settings)(session)
+        return outcome, list(custom_calls)
+
+    return execute
+
+
 def test_turn1_argv_and_guards(fake_claude):
     result, calls = fake_claude(["important: inspect app.py", "VERDICT: APPROVE"])
 
@@ -470,3 +535,399 @@ def test_truncated_turn2_context_is_partial(
         "reason": "built-in verdict context truncated",
     }
     assert block["invocations"] == 1
+
+
+def test_executor_preserves_truncated_session_coverage(executor_harness, monkeypatch):
+    monkeypatch.setattr(
+        built,
+        "run_builtin",
+        lambda *args, **kwargs: built.BuiltinResult(
+            run=RunOutcome(True, "VERDICT: APPROVE"), truncated=True
+        ),
+    )
+    monkeypatch.setattr(
+        built,
+        "run_codex_builtin",
+        lambda *args, **kwargs: pytest.fail("Codex built-in ran"),
+    )
+
+    outcome, custom_calls = executor_harness(ROUTE)
+
+    block = outcome.detail["pre_review"]
+    assert block["verdict"] == "REQUEST_CHANGES"
+    assert block["coverage"] == {
+        "partial": True,
+        "reason": "built-in verdict context truncated",
+    }
+    assert block["invocations"] == 1
+    assert block["engine"]["path"] == "session"
+    assert custom_calls == []
+
+
+def test_executor_codex_two_run_passes_findings_to_custom_review(
+    executor_harness, monkeypatch
+):
+    monkeypatch.setattr(
+        built,
+        "run_codex_builtin",
+        lambda *args, **kwargs: built.BuiltinResult(
+            findings="important: inspect app.py"
+        ),
+    )
+
+    outcome, custom_calls = executor_harness(
+        {
+            "flow": "pre_review",
+            "full": {
+                "provider": "codex",
+                "model": "gpt-test",
+                "effort": "medium",
+            },
+        }
+    )
+
+    engine = outcome.detail["pre_review"]["engine"]
+    assert engine == {
+        "path": "two_run",
+        "effort": "medium",
+        "native": "medium",
+        "cli_version": "codex test",
+        "reason": "",
+    }
+    assert len(custom_calls) == 1
+    assert custom_calls[0]["provider"] == "codex"
+    assert custom_calls[0]["kind"] == "pre_review"
+    assert (
+        "=== BUILT-IN REVIEW FINDINGS ===\nimportant: inspect app.py"
+        in custom_calls[0]["text"]
+    )
+
+
+def test_executor_claude_resume_failure_uses_two_run(executor_harness, monkeypatch):
+    outcomes = iter(
+        (
+            RunOutcome(True, "important: inspect app.py", session_id="session-13"),
+            RunOutcome(
+                False,
+                "resume failed",
+                subtype="error_during_execution",
+                terminal_reason="resume failed",
+            ),
+        )
+    )
+    monkeypatch.setattr(built, "run_agent", lambda *args, **kwargs: next(outcomes))
+
+    outcome, custom_calls = executor_harness(ROUTE)
+
+    engine = outcome.detail["pre_review"]["engine"]
+    assert engine["path"] == "two_run"
+    assert engine["reason"].startswith("built-in verdict turn failed:")
+    assert len(custom_calls) == 1
+    assert "important: inspect app.py" in custom_calls[0]["text"]
+
+
+def test_executor_builtin_timeout_uses_custom_with_reason(
+    executor_harness, monkeypatch
+):
+    monkeypatch.setattr(
+        built,
+        "run_agent",
+        lambda *args, **kwargs: RunOutcome(
+            False,
+            "built-in timed out",
+            subtype="timeout",
+            terminal_reason="built-in timed out",
+        ),
+    )
+
+    outcome, custom_calls = executor_harness(
+        {
+            "flow": "pre_review",
+            "full": {
+                "provider": "codex",
+                "model": "gpt-test",
+                "effort": "high",
+            },
+        }
+    )
+
+    engine = outcome.detail["pre_review"]["engine"]
+    assert engine["path"] == "custom"
+    assert engine["reason"].startswith("built-in turn 1 failed:")
+    assert len(custom_calls) == 1
+    assert custom_calls[0]["provider"] == "codex"
+
+
+@pytest.mark.parametrize("effort,native", [("medium", "medium"), ("max", "xhigh")])
+def test_codex_two_run_argv_and_findings_anchor(
+    tmp_path, monkeypatch, executor_harness, effort, native
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    log = tmp_path / "codex.json"
+    script = tmp_path / "codex"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        + """
+import argparse, json, os, pathlib, sys, tomllib
+
+# Codex 0.174.0 review grammar: reject exec-only flags before emitting findings.
+parser = argparse.ArgumentParser(allow_abbrev=False)
+review = parser.add_subparsers(dest="command", required=True).add_parser(
+    "review", allow_abbrev=False
+)
+review.add_argument("--base", required=True)
+review.add_argument("-c", "--config", action="append", default=[])
+args = parser.parse_args()
+config = {}
+for override in args.config:
+    config.update(tomllib.loads(override))
+assert config["sandbox_mode"] == "read-only"
+assert config["approval_policy"] == "never"
+assert config["allow_login_shell"] is False
+assert config["features"]["shell_snapshot"] is False
+pathlib.Path(os.environ["FAKE_CODEX_LOG"]).write_text(json.dumps({
+    "argv": sys.argv[1:], "config": config, "cwd": os.getcwd()
+}))
+print("important: inspect app.py")
+"""
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+        "FAKE_CODEX_LOG": str(log),
+    }
+    monkeypatch.setattr(
+        runtime.toolchain, "provision", lambda settings, cwd, env, sink=None: env
+    )
+    route = FlowRoute.from_wire(
+        {
+            "flow": "pre_review",
+            "full": {
+                "provider": "codex",
+                "model": "gpt-test",
+                "effort": effort,
+                "max_turns": 12,
+                "extra_args": [
+                    "-c",
+                    'sandbox_mode="workspace-write"',
+                    "-c",
+                    'approval_policy="on-request"',
+                    "-c",
+                    "allow_login_shell=true",
+                    "-c",
+                    "features.shell_snapshot=true",
+                ],
+            },
+        }
+    )
+    result = built.run_codex_builtin(
+        route,
+        RuntimeSettings(state_dir=tmp_path / "state", job_timeout_seconds=30),
+        repo,
+        PACKET,
+        env=env,
+        sink=None,
+        evidence_key="job-14",
+        cancel=threading.Event(),
+    )
+
+    assert result.reason == ""
+    assert result.findings == "important: inspect app.py"
+    call = json.loads(log.read_text())
+    argv = call["argv"]
+    assert argv[:3] == ["review", "--base", "origin/epic/101-pre-review-builtin"]
+    assert call["cwd"] == str(repo)
+    assert call["config"]["model"] == "gpt-test"
+    assert call["config"]["model_reasoning_effort"] == native
+    chunks, _oversized, why = prv._pre_review_chunks(
+        PACKET,
+        DRAFT_CONTEXT,
+        10_000,
+        builtin_findings=result.findings,
+    )
+    assert why == "" and chunks
+    assert all(
+        "=== BUILT-IN REVIEW FINDINGS ===\nimportant: inspect app.py" in chunk.context
+        for chunk in chunks
+    )
+
+    # Keep the actual CLI boundary in the executor acceptance path too: an
+    # argument rejection must not masquerade as a successful two-run review.
+    monkeypatch.setattr(
+        prv.read_repos,
+        "job_context",
+        lambda *args, **kwargs: nullcontext((env, [], None)),
+    )
+    outcome, custom_calls = executor_harness(
+        {
+            "flow": "pre_review",
+            "full": {"provider": "codex", "model": "gpt-test", "effort": effort},
+        }
+    )
+    engine = outcome.detail["pre_review"]["engine"]
+    assert engine["path"] == "two_run"
+    assert engine["reason"] == ("max clamped to xhigh" if effort == "max" else "")
+    assert engine["effort"] == effort and engine["native"] == native
+    assert len(custom_calls) == 1
+    assert (
+        "=== BUILT-IN REVIEW FINDINGS ===\nimportant: inspect app.py"
+        in custom_calls[0]["text"]
+    )
+
+
+def test_claude_without_session_takes_two_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        built,
+        "run_agent",
+        lambda *args, **kwargs: RunOutcome(True, "important: inspect app.py"),
+    )
+
+    result = built.run_builtin(
+        FlowRoute.from_wire(ROUTE),
+        RuntimeSettings(state_dir=tmp_path / "state"),
+        tmp_path,
+        PACKET,
+        env={},
+        sink=None,
+        evidence_key="job-14",
+        cancel=threading.Event(),
+        environment="read-only checkout",
+        append="",
+        review_context=DRAFT_CONTEXT,
+    )
+
+    assert result.run is None
+    assert result.findings == "important: inspect app.py"
+    assert result.reason == "built-in turn 1 returned no session"
+
+
+def test_run1_failure_runs_custom(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        built,
+        "run_agent",
+        lambda *args, **kwargs: RunOutcome(
+            False, "provider failed", subtype="error_during_execution"
+        ),
+    )
+    route = FlowRoute.from_wire(
+        {"flow": "pre_review", "full": {"provider": "codex", "effort": "high"}}
+    )
+
+    result = built.run_codex_builtin(
+        route,
+        RuntimeSettings(state_dir=tmp_path / "state"),
+        tmp_path,
+        PACKET,
+        env={},
+        sink=None,
+        evidence_key="job-14",
+        cancel=threading.Event(),
+    )
+
+    assert result.run is None and result.findings == ""
+    assert result.reason.startswith("built-in turn 1 failed:")
+
+
+@pytest.mark.parametrize(
+    ("primary", "fallback", "expected_path", "expected_reason", "custom_provider"),
+    [
+        ("codex", "claude", "session", "", None),
+        ("claude", "codex", "two_run", "", "codex"),
+        (
+            "claude",
+            "gemini",
+            "custom",
+            "built-in review unsupported by gemini",
+            "gemini",
+        ),
+    ],
+)
+def test_executor_exhaustion_rechooses_engine_for_fallback_runtime(
+    executor_harness,
+    monkeypatch,
+    primary,
+    fallback,
+    expected_path,
+    expected_reason,
+    custom_provider,
+):
+    invoked = []
+
+    def result_for(provider, route):
+        invoked.append((provider, route.full.model))
+        if route.full.model == "primary":
+            return built.BuiltinResult(
+                run=RunOutcome(
+                    False,
+                    "",
+                    subtype="error_during_execution",
+                    terminal_reason="rate limit exceeded",
+                )
+            )
+        if provider == "claude":
+            return built.BuiltinResult(run=RunOutcome(True, "VERDICT: APPROVE"))
+        return built.BuiltinResult(findings="important: inspect app.py")
+
+    monkeypatch.setattr(
+        built,
+        "run_builtin",
+        lambda route, *args, **kwargs: result_for("claude", route),
+    )
+    monkeypatch.setattr(
+        built,
+        "run_codex_builtin",
+        lambda route, *args, **kwargs: result_for("codex", route),
+    )
+    route = {
+        "flow": "pre_review",
+        "full": {
+            "provider": primary,
+            "model": "primary",
+            "effort": "high",
+        },
+        "fallbacks": [
+            {
+                "provider": fallback,
+                "model": "fallback",
+                "effort": "high",
+            }
+        ],
+    }
+
+    outcome, custom_calls = executor_harness(route)
+
+    expected_invoked = [(primary, "primary")]
+    if fallback != "gemini":
+        expected_invoked.append((fallback, "fallback"))
+    assert invoked == expected_invoked
+    engine = outcome.detail["pre_review"]["engine"]
+    assert engine["path"] == expected_path
+    assert engine["effort"] == "high"
+    assert engine["native"] == ("ignored" if fallback == "gemini" else "high")
+    assert engine["cli_version"] == f"{fallback} test"
+    assert engine["reason"] == expected_reason
+    assert [call["provider"] for call in custom_calls] == (
+        [] if custom_provider is None else [custom_provider]
+    )
+
+
+def test_findings_truncated_to_input_limit():
+    packet = {**PACKET, "files": ["app.py"], "skip_files": []}
+    context = (
+        "PR summary\n\n=== DIFF ===\n"
+        "diff --git a/app.py b/app.py\n"
+        "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-old\n+new\n"
+    )
+    chunks, _oversized, why = prv._pre_review_chunks(
+        packet, context, 500, builtin_findings="finding " * 500
+    )
+
+    assert why == "" and chunks
+    assert all(prv.rcov.input_units(chunk.context) <= 500 for chunk in chunks)
+    assert all("BUILT-IN REVIEW FINDINGS" in chunk.context for chunk in chunks)
+    assert all(
+        "findings truncated to fit the input limit" in chunk.context for chunk in chunks
+    )

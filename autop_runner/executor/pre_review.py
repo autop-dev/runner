@@ -545,6 +545,7 @@ def compute_pre_review(
     startup: rt.StartupRetry = rt.DEFAULT_STARTUP,
     log_line=lambda _line: None,
     prepared_review: tuple[RunOutcome, bool] | None = None,
+    builtin_findings: str = "",
 ) -> dict[str, Any]:
     """The core's pre_review from the diff read to the publish decision; the
     returned dict is the plane's `pre_review` outcome block.
@@ -619,7 +620,13 @@ def compute_pre_review(
             return fail_open("the PR head changed while the diff was read")
         for anchor in packet.get("anchors") or ():
             context = rubric.with_spec_block(context, str(anchor))
-        chunks, oversized, why = _pre_review_chunks(packet, context, input_max_chars)
+        chunks, oversized, why = (
+            _pre_review_chunks(
+                packet, context, input_max_chars, builtin_findings=builtin_findings
+            )
+            if builtin_findings
+            else _pre_review_chunks(packet, context, input_max_chars)
+        )
         if chunks is None:
             return fail_open(why)
     for index, chunk in enumerate(chunks if prepared_review is None else (), start=1):
@@ -758,7 +765,11 @@ def compute_pre_review(
 
 
 def _pre_review_chunks(
-    packet: Mapping[str, Any], context: str, max_chars: int
+    packet: Mapping[str, Any],
+    context: str,
+    max_chars: int,
+    *,
+    builtin_findings: str = "",
 ) -> tuple[list[rd.ReviewChunk] | None, tuple[str, ...], str]:
     """Core 307aa9d: pre-review used to hand the whole assembled context to
     the runtime, so a large draft could hit the runtime's hard input cap
@@ -784,9 +795,15 @@ def _pre_review_chunks(
     calls = limits.get("max_invocations")
     calls = rd.PR_REVIEW_MAX_INVOCATIONS if calls is None else int(calls)
     context = rd.with_excluded_files(context, skipped)
-    context = rcov.runtime_safe_context(context, max_chars=max_chars)
+    findings_header = "\n\n=== BUILT-IN REVIEW FINDINGS ===\n"
+    findings_note = "\n\n[Built-in review findings truncated to fit the input limit.]"
+    reserved = findings_header + findings_note if builtin_findings else ""
+    context = rcov.runtime_safe_context(
+        context, input_prefix=reserved, max_chars=max_chars
+    )
     limit = min(
-        max_bytes, rcov.diff_input_limit(context, "", scope=False, max_chars=max_chars)
+        max_bytes,
+        rcov.diff_input_limit(context, reserved, scope=False, max_chars=max_chars),
     )
     if "\ndiff --git " not in context:
         # A synthetic context has no file boundary to split: one call after
@@ -821,6 +838,30 @@ def _pre_review_chunks(
             )
             for chunk in chunks
         ]
+    if builtin_findings:
+        with_findings = []
+        for chunk in chunks:
+            available = max(
+                0,
+                max_chars
+                - rcov.input_units(chunk.context)
+                - rcov.input_units(findings_header),
+            )
+            clipped = rcov.clip_input_units(builtin_findings, available)
+            if clipped != builtin_findings:
+                clipped = (
+                    rcov.clip_input_units(
+                        builtin_findings,
+                        max(0, available - rcov.input_units(findings_note)),
+                    )
+                    + findings_note
+                )
+            with_findings.append(
+                dataclasses.replace(
+                    chunk, context=chunk.context + findings_header + clipped
+                )
+            )
+        chunks = with_findings
     if any(rcov.input_units(c.context) > max_chars for c in chunks):
         return None, oversized, "pre-review input exceeds the runtime-safe limit"
     # Two calls per chunk (the call and its one runtime-startup retry, core
@@ -907,9 +948,11 @@ def make_pre_review_executor(
             )
             try:
                 prepared_review = None
+                builtin_findings = ""
                 engine_reason = None
                 engine_path = "custom"
-                if settings.pre_review_builtin and route.full.provider == "claude":
+                engine_route = route
+                if settings.pre_review_builtin:
                     with tempfile.TemporaryDirectory(
                         prefix="autop-pre-review-spec-"
                     ) as spec_root:
@@ -947,38 +990,133 @@ def make_pre_review_executor(
                                             "review"
                                         )
                                     else:
-                                        built = pre_review_builtin.run_builtin(
+                                        selected: dict[str, Any] = {}
+
+                                        def run_one(cfg: AgentConfig) -> RunOutcome:
+                                            selected["cfg"] = cfg
+                                            tier_route = dataclasses.replace(
+                                                route,
+                                                full=cfg,
+                                                cheap=None,
+                                                fallbacks=(),
+                                            )
+                                            if cfg.provider == "claude":
+                                                selected["path"] = "session"
+                                                result = pre_review_builtin.run_builtin(
+                                                    tier_route,
+                                                    settings,
+                                                    checkout.path,
+                                                    packet,
+                                                    env=review_env,
+                                                    sink=reviewer_sink,
+                                                    evidence_key=job["job_id"],
+                                                    cancel=session.abort,
+                                                    environment=environment_paragraph(
+                                                        checkout.sha,
+                                                        checkout.path,
+                                                        spec_dir,
+                                                    ),
+                                                    append=(
+                                                        packet.get("prompt_append")
+                                                        or ""
+                                                    )
+                                                    + read_repos_section(reads),
+                                                    review_context=review_context,
+                                                )
+                                            elif cfg.provider == "codex":
+                                                selected["path"] = "two_run"
+                                                result = pre_review_builtin.run_codex_builtin(
+                                                    tier_route,
+                                                    settings,
+                                                    checkout.path,
+                                                    packet,
+                                                    env=review_env,
+                                                    sink=reviewer_sink,
+                                                    evidence_key=job["job_id"],
+                                                    cancel=session.abort,
+                                                )
+                                            else:
+                                                selected.update(
+                                                    path="custom",
+                                                    reason=(
+                                                        "built-in review unsupported by "
+                                                        f"{cfg.provider}"
+                                                    ),
+                                                )
+                                                return RunOutcome(True, "")
+                                            selected["truncated"] = result.truncated
+                                            if result.run is not None:
+                                                return result.run
+                                            if result.findings:
+                                                selected.update(
+                                                    path="two_run",
+                                                    findings=result.findings,
+                                                    reason=result.reason,
+                                                )
+                                            else:
+                                                selected.update(
+                                                    path="custom", reason=result.reason
+                                                )
+                                            return RunOutcome(True, result.findings)
+
+                                        selected_run = run_flow_agent(
                                             route,
-                                            settings,
                                             checkout.path,
-                                            packet,
+                                            "",
+                                            settings=settings,
                                             env=review_env,
                                             sink=reviewer_sink,
                                             evidence_key=job["job_id"],
                                             cancel=session.abort,
-                                            environment=environment_paragraph(
-                                                checkout.sha, checkout.path, spec_dir
-                                            ),
-                                            append=(packet.get("prompt_append") or "")
-                                            + read_repos_section(reads),
-                                            review_context=review_context,
+                                            run_one=run_one,
                                         )
-                                        if built.run is not None:
-                                            prepared_review = (
-                                                built.run,
-                                                built.truncated,
+                                        selected_cfg = selected.get("cfg")
+                                        if isinstance(selected_cfg, AgentConfig):
+                                            chain = (route.full, *route.fallbacks)
+                                            remaining = chain[
+                                                chain.index(selected_cfg) + 1 :
+                                            ]
+                                            engine_route = dataclasses.replace(
+                                                route,
+                                                full=selected_cfg,
+                                                cheap=None,
+                                                fallbacks=remaining,
                                             )
-                                            engine_path = "session"
-                                        else:
-                                            engine_reason = built.reason
+                                        engine_path = str(
+                                            selected.get("path") or "custom"
+                                        )
+                                        engine_reason = (
+                                            str(selected.get("reason") or "") or None
+                                        )
+                                        if (
+                                            not selected_run.ok
+                                            or engine_path == "session"
+                                        ):
+                                            prepared_review = (
+                                                selected_run,
+                                                bool(selected.get("truncated")),
+                                            )
+                                        elif engine_path == "two_run":
+                                            builtin_findings = str(
+                                                selected.get("findings") or ""
+                                            )
                         except HeadMoved:
                             engine_reason = "PR head moved during built-in checkout"
                         except CheckoutFailed as exc:
                             engine_reason = (
                                 f"review checkout failed: {exc.step}: {exc.reason}"
                             )
-                elif settings.pre_review_builtin:
-                    engine_reason = "built-in session path requires Claude"
+                if engine_route is not route:
+                    reviewer = make_reviewer(
+                        engine_route,
+                        settings,
+                        env=genv,
+                        sink=reviewer_sink,
+                        evidence_key=job["job_id"],
+                        cancel=session.abort,
+                        append=(packet.get("prompt_append") or "")
+                        + read_repos_section(reads),
+                    )
                 block = compute_pre_review(
                     packet,
                     repo,
@@ -990,9 +1128,10 @@ def make_pre_review_executor(
                     startup=settings.review_startup,
                     log_line=sink.activity,
                     prepared_review=prepared_review,
+                    builtin_findings=builtin_findings,
                 )
                 engine = _custom_engine_record(
-                    route,
+                    engine_route,
                     settings,
                     provider=engine_run["provider"],
                     cli_version=_provider_cli_version(

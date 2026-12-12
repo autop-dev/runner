@@ -2183,3 +2183,30 @@ listing, patch, revision, pickaxe and format behavior. Earlier child-diff and
 configured-program marker regressions remain intact. Refresh the reviewed
 guard fingerprint and launch inventory. No core flow is ported; no protocol,
 provider credential or deployment behavior changes.
+
+### 2026-12-12 — R071: use Codex's native review argument grammar
+
+For spec 101 US4 S1 / FR-010 and FR-012, and PR #17 review 6309237490,
+build native `codex review --base` with supported `-c` overrides for the
+model, reasoning effort, `sandbox_mode="read-only"` and
+`approval_policy="never"`. Codex CLI 0.174.0's `review --help` has no
+`--sandbox`, `--model`, `--color` or `--ignore-user-config` options. The
+[CLI reference](https://developers.openai.com/codex/cli/reference/#codex-review)
+also separates review and exec options. The unsupported flags caused an
+argument error before reviewing and silently selected the custom fallback.
+
+Read-only mode, disabled approvals, disabled login shells and disabled shell
+snapshots are appended after route overrides so those settings cannot replace
+the review guards. Native review loads the CLI's normal configuration;
+there is no supported ignore-user-config flag for it. The runner neither
+reads nor rewrites that configuration or any provider credential. Reject
+dropping the sandbox restriction or moving unsupported flags before `review`.
+Keep the existing guarded PATH, detached checkout and supervised process
+boundary. Other flows' argv and fallback behavior are unchanged.
+
+The fake Codex CLI now rejects unsupported review arguments, parses TOML
+overrides and checks the effective isolation settings. The US4 S1 regression
+also runs that fake through the executor and verifies `two_run` and findings
+in the custom review, for medium and max-to-xhigh effort. Refresh only the
+reviewed external-runtime inventory entry. Flag this provider execution
+change for givip in the PR. No core function is ported or protocol changed.
