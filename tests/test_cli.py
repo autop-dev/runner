@@ -454,12 +454,42 @@ def test_docker_runner_containers_filters_by_name_or_image():
     assert cli.docker_runner_containers(boom) == []
 
 
-def test_status_reports_the_execution_mode(config_file, capsys, monkeypatch):
+def test_container_status_with_installed_config_omits_process_line(
+    tmp_path, capsys, monkeypatch
+):
+    from autop_runner import cli
+    from autop_runner.setup.layout import layout as real_layout
+
+    root = tmp_path / ".autop"
+    home = tmp_path / "autop"
+    container = real_layout("container", root=root, home=home)
+    container.state.mkdir(parents=True)
+    container.config.write_text(
+        runner_json(name="container", max_concurrent_jobs=1, repos={}, runtimes=[])
+    )
     monkeypatch.setenv("AUTOP_EXECUTION", "container")
-    main(["runner", "status", "--config", str(config_file)])
+    monkeypatch.setattr(
+        cli,
+        "layout",
+        lambda mode: real_layout(mode, root=root, home=home),
+    )
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG", container.config)
+
+    assert main(["runner", "status"]) == 0
     out = capsys.readouterr().out
     assert "execution container" in out
     assert "\nprocess " not in out  # Docker's to report, not this host's units
+
+
+def test_direct_host_status_with_custom_config_omits_process_line(
+    config_file, capsys, monkeypatch
+):
+    monkeypatch.setenv("AUTOP_EXECUTION", "direct-host")
+
+    assert main(["runner", "status", "--config", str(config_file)]) == 0
+    out = capsys.readouterr().out
+    assert "execution direct-host" in out
+    assert "\nprocess " not in out  # A custom config names no installed service
 
 
 def test_direct_host_status_ignores_stale_container_state(
