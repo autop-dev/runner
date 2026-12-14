@@ -8,7 +8,8 @@ container runner's agent CLIs in and checks them (`setup/agentauth.py`).
 
 * `setup`  — the interactive install: preflight, questions, files, enrollment,
   start (D67; the one-liner's `install.sh` ends in this command).
-* `status` — local readiness, no network.
+* `status` — local readiness and whether the direct-host runner process is
+  alive, no network.
 * `enroll`  — exchange the console's one-time token for the runner credential
   (saved 0600, never printed).
 * `run`     — register and claim/execute until stopped; SIGTERM/SIGINT drain
@@ -45,7 +46,7 @@ from autop_runner.client import Incompatible, PlaneClient, PlaneError, Unauthori
 from autop_runner.config import ConfigError, RunnerConfig, parse_test_postgres
 from autop_runner.mobile import probe as mobile_probe
 from autop_runner.protocol import PROTOCOL_MAX, PROTOCOL_MIN
-from autop_runner.setup import agentauth, hygiene, isolation_migrate
+from autop_runner.setup import agentauth, hygiene, isolation_migrate, service
 from autop_runner.setup.helper import Helper
 from autop_runner.setup.layout import HOME, LEGACY_STATE, layout
 from autop_runner.setup.wizard import Answers, run_setup
@@ -391,6 +392,18 @@ def cmd_status(config_path: pathlib.Path) -> int:
         f"{ENV_RUNNER_TOKEN} {'set' if os.environ.get(ENV_RUNNER_TOKEN) else 'unset'}"
     )
     print(f"credential {cred_path}: {'present' if cred_path.exists() else 'absent'}")
+    # Only for the installed direct-host runner: a container's process is
+    # Docker's to report, and a custom --config names no known service.
+    if (
+        mode != "container"
+        and config_path == direct_spot.config
+        and config_path.exists()
+    ):
+        print(
+            service.process_line(
+                platform.system(), home=pathlib.Path.home(), state=direct_spot.state
+            )
+        )
     try:
         cfg = RunnerConfig.load(config_path)
     except ConfigError as exc:

@@ -581,3 +581,85 @@ def test_a_live_unmanaged_pid_wins_over_a_stopped_unit(tmp_path):
         )
         is False
     )
+
+
+@pytest.mark.parametrize(
+    ("system", "answer", "expected"),
+    [
+        ("Darwin", (0, LAUNCHD_RUNNING), "process running"),
+        ("Darwin", (0, LAUNCHD_IDLE), "launchctl kickstart gui/$(id -u)/dev.autop"),
+        ("Darwin", (113, ""), "launchctl bootstrap gui/$(id -u) "),
+        ("Darwin", (5, ""), "process unknown"),
+        ("Darwin", OSError("launchctl"), "process unknown"),
+        ("Linux", (0, "active\n"), "process running"),
+        ("Linux", (3, "inactive\n"), "systemctl --user start autop-runner"),
+        ("Linux", (0, "deactivating\n"), "process unknown"),
+    ],
+)
+def test_process_line_names_the_state_and_the_start_command(
+    tmp_path, system, answer, expected
+):
+    """A stray SIGTERM drains the runner, exits 0 and is not restarted: status
+    must report it stopped, and never claim more than the supervisor said."""
+    unit = service._unit(system, tmp_path)
+    unit.parent.mkdir(parents=True)
+    unit.write_text("")
+
+    def run(argv, **kwargs):
+        if argv == ["id", "-u"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="501\n", stderr="")
+        if isinstance(answer, OSError):
+            raise answer
+        code, out = answer
+        return subprocess.CompletedProcess(argv, code, stdout=out, stderr="")
+
+    line = service.process_line(system, home=tmp_path, state=tmp_path, run=run)
+    assert expected in line
+    assert ("STOPPED" in line) is (not expected.startswith("process"))
+
+
+@pytest.mark.parametrize(
+    ("recorded", "alive", "expected"),
+    [
+        ("4242", True, "process running (pid 4242)"),
+        ("4242", False, "AUTOP_EXECUTION=direct-host autop runner run"),
+        ("not a pid", False, "process unknown"),
+        ("0", False, "process unknown"),
+    ],
+)
+def test_process_line_reads_the_recorded_pid(tmp_path, recorded, alive, expected):
+    (tmp_path / service.PID_FILE_NAME).write_text(recorded)
+
+    def run(argv, **kwargs):
+        raise AssertionError(argv)
+
+    assert expected in service.process_line(
+        "Darwin", home=tmp_path, state=tmp_path, run=run, alive=lambda _pid: alive
+    )
+
+
+@pytest.mark.parametrize("system", ["Darwin", "Linux"])
+@pytest.mark.parametrize(
+    "recorded", [b"\xff", b"999999999999999999999999999999"], ids=["utf8", "overflow"]
+)
+def test_unusable_pid_is_unknown_and_blocks_upgrade(
+    tmp_path, monkeypatch, system, recorded
+):
+    pid_file = tmp_path / service.PID_FILE_NAME
+    pid_file.write_bytes(recorded)
+
+    def kill(pid, signal):
+        assert recorded != b"\xff", "Invalid UTF-8 must not reach the process probe"
+        assert pid == int(recorded) and signal == 0
+        raise OverflowError("Python int too large to convert to C long")
+
+    def run(argv, **kwargs):
+        raise AssertionError(
+            f"An unusable pid must not fall back to the supervisor: {argv}"
+        )
+
+    monkeypatch.setattr(service.os, "kill", kill)
+    assert service.process_line(system, home=tmp_path, state=tmp_path, run=run) == (
+        f"process unknown (no usable pid in {pid_file})"
+    )
+    assert service.stopped(system, home=tmp_path, state=tmp_path, run=run) is False
