@@ -45,7 +45,13 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from autop_runner.config import RunnerConfig
-from autop_runner.executor import read_repos, rubric, spec_inputs, spec_staging
+from autop_runner.executor import (
+    read_repos,
+    review_blast,
+    rubric,
+    spec_inputs,
+    spec_staging,
+)
 from autop_runner.executor import review_coverage as rcov
 from autop_runner.executor import review_diff as rd
 from autop_runner.executor import review_runtime as rt
@@ -88,7 +94,8 @@ def review_instructions(gate: str = "blocking") -> str:
         "section names prior findings, this is a scoped re-review: report each prior "
         f"{label} finding as FIXED, NOT FIXED, or DECLINE ACCEPTED, and raise new "
         f"{label} findings only for lines changed in the reviewed range — unchanged "
-        "code is out of bounds. Never treat CI workflow files, database migrations, "
+        f"code is out of bounds. {review_blast.SCOPED} "
+        f"{review_blast.INSTRUCTIONS} Never treat CI workflow files, database migrations, "
         "or secret/credential files as defects solely because they are restricted: "
         "flag them clearly for the human reviewer, then give the substantive "
         "verdict. "
@@ -657,6 +664,13 @@ def compute_verdict(
     else:
         # An incomplete partial review with nothing sent: never an approval.
         verdict, body = "REQUEST_CHANGES", ""
+    if kind == "feature" and results:
+        extra = (
+            line
+            for _verdict, result_body in results
+            for line in review_blast.record_lines(result_body)
+        )
+        body = review_blast.with_record(body, extra if len(results) > 1 else ())
     if plan.partial_paths:
         verdict = "REQUEST_CHANGES"
     return ReviewResult(

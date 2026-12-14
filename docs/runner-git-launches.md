@@ -49,6 +49,11 @@ and optional PR-base fetches under the clone's repository lock through
 
 ## Other subprocess and shell surfaces
 
+Issue #22's final-review blast-radius instructions and result record handling
+only compose and inspect review text. They add no process launch, Git operation,
+environment change or provider boundary; existing review execution continues to
+delegate to the runtime and inspected Git entry points above (R073).
+
 PR #18's rollout repair strips the legacy cheap tier only at pre-review's
 executor boundary. Its staged-spec sharing uses filesystem ownership/mode
 operations only, granting the isolated agent group read/traverse access to

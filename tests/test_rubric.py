@@ -23,6 +23,22 @@ def test_parse_findings_reads_tags_case_insensitively_and_skips_untagged():
     assert found[0].text.startswith("app.py:12")
 
 
+def test_spec_defect_citation_parses_as_finding():
+    finding = (
+        "- [BLOCKING] auth.py:12 — existing rows lose access — NOT FIXED (spec: defect)"
+    )
+    parsed = rr.parse_findings(finding)
+    assert len(parsed) == 1 and parsed[0].severity == "BLOCKING"
+    assert rr.has_gated(finding, "blocking")
+    assert (
+        rr.mark_resolved(
+            finding,
+            frozenset({"auth.py:12 — existing rows lose access (spec: defect)"}),
+        )
+        == finding
+    )
+
+
 def test_unparsed_severity_detects_a_malformed_blocker_beside_valid_findings():
     review = (
         "1. [BLOCKING] app.py:12 — numbered finding escaped the rubric parser\n"
