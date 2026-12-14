@@ -24,6 +24,7 @@ import pytest
 from autop_runner.client import PlaneClient
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import review as rv
+from autop_runner.executor import review_blast as rb
 from autop_runner.executor import review_diff as rd
 from autop_runner.executor import review_task
 from autop_runner.executor import rubric as rr
@@ -101,7 +102,8 @@ def test_small_diff_uses_one_review_and_approves(github):
     github["contexts"]["full"] = _context(_diff("one.py", "+x"))
     reviewer = SequenceReviewer([(True, "VERDICT: APPROVE\nnice")])
     result = _run(_packet(), reviewer)
-    assert result.ok and result.verdict == "APPROVE" and result.findings == "nice"
+    assert result.ok and result.verdict == "APPROVE"
+    assert result.findings == f"nice\n\n{rb.NOT_RECORDED}"
     assert len(reviewer.contexts) == 1 and result.invocations == 1
     # The core's task packet frames the context.
     assert "# AUTOP TASK PACKET\nFlow: pr_review" in reviewer.contexts[0]
@@ -227,7 +229,9 @@ def test_findings_from_later_chunks_are_consolidated(github):
     result = _run(_packet(files=paths, limits=limits), reviewer)
     assert result.verdict == "REQUEST_CHANGES" and result.chunks == 2
     assert (
-        result.findings == "## Findings from review chunk 2\n- [BLOCKING] b.py:1 — bug"
+        result.findings
+        == "## Findings from review chunk 2\n- [BLOCKING] b.py:1 — bug\n\n"
+        + rb.NOT_RECORDED
     )
     assert "This is chunk 1 of 2." in reviewer.contexts[0]
     assert "- a.py" in reviewer.contexts[0]
@@ -510,7 +514,8 @@ def test_default_gate_prompt_is_byte_identical(github, over):
         "names prior findings, this is a scoped re-review: report each prior BLOCKING "
         "finding as FIXED, NOT FIXED, or DECLINE ACCEPTED, and raise new BLOCKING "
         "findings only for lines changed in the reviewed range — unchanged code is out "
-        "of bounds. Never treat CI workflow files, database migrations, or "
+        f"of bounds. {rb.SCOPED} {rb.INSTRUCTIONS} "
+        "Never treat CI workflow files, database migrations, or "
         "secret/credential files as defects solely because they are restricted: flag "
         "them clearly for the human reviewer, then give the substantive verdict. "
         "A BLOCKING finding whose only remedy is another open PR merging must be "
@@ -548,6 +553,53 @@ def test_pre_review_prompt_ignores_the_gate():
             f"{rv.RELEASE_REVIEW_INSTRUCTIONS}\n\nCTX"
         )
     assert rv.PRE_REVIEW_INSTRUCTIONS.endswith("\n\n" + rr.RUBRIC)
+
+
+def test_promotion_body_never_changed(github):
+    github["contexts"]["full"] = _context(_diff("one.py", "+x"))
+    body = "release deployment is safe"
+    result = _run(
+        _packet(pr_class="promotion"),
+        SequenceReviewer([(True, f"VERDICT: APPROVE\n{body}")]),
+    )
+    assert result.verdict == "APPROVE" and result.findings == body
+
+
+def test_missing_record_appends_not_recorded_line(github):
+    github["contexts"]["full"] = _context(_diff("one.py", "+x"))
+    result = _run(
+        _packet(), SequenceReviewer([(True, "VERDICT: APPROVE\nreview complete")])
+    )
+    assert result.verdict == "APPROVE"
+    assert result.findings == f"review complete\n\n{rb.NOT_RECORDED}"
+
+
+def test_existing_record_left_unchanged(github):
+    github["contexts"]["full"] = _context(_diff("one.py", "+x"))
+    body = "review complete\n\nBLAST-RADIUS: auth callers checked"
+    result = _run(_packet(), SequenceReviewer([(True, f"VERDICT: APPROVE\n{body}")]))
+    assert result.verdict == "APPROVE" and result.findings == body
+
+
+def test_multi_chunk_keeps_every_chunk_record(github):
+    paths = ["a.py", "b.py"]
+    github["contexts"]["full"] = _context("".join(_diff(p, "+x") for p in paths))
+    reviewer = SequenceReviewer(
+        [
+            (True, "VERDICT: APPROVE\nBLAST-RADIUS: a callers checked"),
+            (
+                True,
+                "VERDICT: REQUEST_CHANGES\n- [BLOCKING] b.py:1 — bug\n"
+                "BLAST-RADIUS: b readers checked",
+            ),
+        ]
+    )
+    limits = {"max_diff_bytes": 60, "max_invocations": 10}
+    result = _run(_packet(files=paths, limits=limits), reviewer)
+    assert result.verdict == "REQUEST_CHANGES"
+    assert "BLAST-RADIUS: a callers checked" in result.findings
+    assert "BLAST-RADIUS: b readers checked" in result.findings
+    assert rb.NOT_RECORDED not in result.findings
 
 
 def test_should_gate_downgrades_an_approving_chunk_and_keeps_its_findings(github):
@@ -612,7 +664,8 @@ def test_nit_gate_aggregates_a_nit_finding_from_an_approving_chunk(github):
     assert result.chunks == 3 and reviewer.gates == ["nit"] * 3
     assert result.verdict == "REQUEST_CHANGES"
     assert result.findings == (
-        "## Findings from review chunk 2\n- [NIT] b.py:1 — trailing space"
+        "## Findings from review chunk 2\n- [NIT] b.py:1 — trailing space\n\n"
+        + rb.NOT_RECORDED
     )
 
 
@@ -641,7 +694,8 @@ def test_scoped_re_review_approves_over_resolved_gated_findings(github, gate, ta
     assert result.ok and result.verdict == "APPROVE"
     assert result.findings == (
         f"- Resolved: [{tag}] two.py:1 — rename the helper — FIXED\n"
-        f"- Resolved: [{tag}] one.py:3 — DECLINE ACCEPTED (spec: none)"
+        f"- Resolved: [{tag}] one.py:3 — DECLINE ACCEPTED (spec: none)\n\n"
+        + rb.NOT_RECORDED
     )
     # The plane's rubric copy without `is_resolved` keeps this approval too.
     assert not rr.parse_findings(result.findings)

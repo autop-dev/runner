@@ -2231,3 +2231,16 @@ installation and `pr_review` are unchanged. Regression coverage checks full
 and fallback engine selection with legacy packets, the emergency switch,
 nested spec permissions and cleanup. No core function is ported or protocol
 changed.
+
+### 2026-12-14 — R073: final feature review adds a blast-radius pass
+
+For spec 102 US1 and issue #22, intentionally diverge the final feature-review
+prompt from the Autopilot core: after its spec check, the reviewer independently
+searches other writers, readers and callers, grades production hazards even when
+the spec mandates them, judges Notes and self-review claims, and records the pass
+on `BLAST-RADIUS:` lines. Scoped re-reviews apply that pass to the meaning changed
+by the reviewed range. Feature results retain every chunk's record and add a
+not-recorded line when the reviewer supplied none without changing the verdict.
+
+Pre-review, promotion review and the shared rubric remain byte-identical. No
+provider credential, protocol or version behavior changes.
