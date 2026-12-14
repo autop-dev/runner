@@ -291,8 +291,24 @@ def stopped(
     it does not recognise, reads as still running."""
     if not _pid_gone(state / PID_FILE_NAME, alive or _alive):
         return False
+    return _supervisor(system, home=home, run=run) in _NO_PROCESS
+
+
+# `_supervisor` answers that mean the unit has no process.
+_NO_PROCESS = frozenset({"absent", "unloaded", "stopped"})
+
+
+def _supervisor(
+    system: str,
+    *,
+    home: pathlib.Path,
+    run: Callable[..., subprocess.CompletedProcess],
+) -> str:
+    """What launchd or systemd says about the installed unit: `absent` (no unit
+    file), `unloaded` (launchd only), `stopped`, `running`, or `unknown` when it
+    cannot be asked or its answer is not recognised."""
     if not _unit(system, home).exists():
-        return True
+        return "absent"
     try:
         if system == "Darwin":
             argv = ["launchctl", "print", f"gui/{_uid(run)}/{LAUNCHD_LABEL}"]
@@ -300,17 +316,61 @@ def stopped(
             argv = ["systemctl", "--user", "is-active", SYSTEMD_UNIT]
         done = run(argv, capture_output=True, text=True, check=False)
     except OSError:
-        return False
+        return "unknown"
     if system == "Darwin":
         if done.returncode == _LAUNCHCTL_NO_SERVICE:
-            return True  # booted out: not loaded at all
+            return "unloaded"  # booted out: not loaded at all
         states = [
             line.strip().removeprefix("state = ")
             for line in (done.stdout or "").splitlines()
             if line.strip().startswith("state = ")
         ]
-        return done.returncode == 0 and bool(states) and states[0] == "not running"
-    return (done.stdout or "").strip() in _SYSTEMD_STOPPED
+        if done.returncode != 0 or not states:
+            return "unknown"
+        return {"not running": "stopped", "running": "running"}.get(
+            states[0], "unknown"
+        )
+    answer = (done.stdout or "").strip()
+    if answer in _SYSTEMD_STOPPED:
+        return "stopped"
+    return "running" if answer == "active" else "unknown"
+
+
+def process_line(
+    system: str,
+    *,
+    home: pathlib.Path,
+    state: pathlib.Path,
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    alive: Callable[[int], bool] | None = None,
+) -> str:
+    """The `autop runner status` line for a direct-host runner. A clean exit
+    (any SIGTERM is a drain) is not restarted by the supervisor, so a runner can
+    stay down with its config and credential in perfect order: status has to say
+    so, and how to start it."""
+    pid_file = state / PID_FILE_NAME
+    if not _pid_gone(pid_file, alive or _alive):
+        try:
+            pid = int(pid_file.read_text())
+        except (OSError, ValueError):
+            pid = 0
+        if pid <= 0:
+            return f"process unknown (no usable pid in {pid_file})"
+        return f"process running (pid {pid})"
+    found = _supervisor(system, home=home, run=run)
+    if found == "running":
+        return "process running"
+    if found == "unknown":
+        return "process unknown (the service manager gave no clear answer)"
+    if found == "absent":
+        start = "AUTOP_EXECUTION=direct-host autop runner run"
+    elif system != "Darwin":
+        start = f"systemctl --user start {SYSTEMD_UNIT.removesuffix('.service')}"
+    elif found == "unloaded":
+        start = f'launchctl bootstrap gui/$(id -u) "{_unit(system, home)}"'
+    else:
+        start = f"launchctl kickstart gui/$(id -u)/{LAUNCHD_LABEL}"
+    return f"process STOPPED — Autop shows this runner offline; start it: {start}"
 
 
 def _pid_gone(path: pathlib.Path, alive: Callable[[int], bool]) -> bool:

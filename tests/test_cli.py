@@ -457,7 +457,9 @@ def test_docker_runner_containers_filters_by_name_or_image():
 def test_status_reports_the_execution_mode(config_file, capsys, monkeypatch):
     monkeypatch.setenv("AUTOP_EXECUTION", "container")
     main(["runner", "status", "--config", str(config_file)])
-    assert "execution container" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "execution container" in out
+    assert "\nprocess " not in out  # Docker's to report, not this host's units
 
 
 def test_direct_host_status_ignores_stale_container_state(
@@ -486,9 +488,16 @@ def test_direct_host_status_ignores_stale_container_state(
         lambda mode: real_layout(mode, root=root, home=home),
     )
     monkeypatch.setattr(cli, "DEFAULT_CONFIG", direct.config)
+    asked = []
+    monkeypatch.setattr(
+        cli.service,
+        "process_line",
+        lambda system, *, home, state: asked.append(state) or "process STOPPED",
+    )
 
     assert cli.cmd_status(direct.config) == 0
     out = capsys.readouterr().out
+    assert asked == [direct.state] and "process STOPPED" in out
     assert "name=host" in out and "name=stale" not in out
     assert "agent isolation: shared account" in out
     assert "agent isolation: separate account" not in out

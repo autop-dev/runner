@@ -1,7 +1,7 @@
 {
   "cli.py": {
-    "sha256": "c585677170487d5bb023419d4afedb3bad4f6b547262966680c449a2b057ef78",
-    "reason": "Docker runner-status probe and worker delegation; no direct Git launcher."
+    "sha256": "7c2504a08d688651b9de324242d6a461c5c31c335c8e5e8dc5d7a63a216eec12",
+    "reason": "Docker and service-manager runner-status probes and worker delegation; no direct Git launcher."
   },
   "config.py": {
     "sha256": "32bd28373bf3aabdcfedcbac7d7931e849d2341bedb2c718ded8aa1d03cd1c91",
@@ -324,7 +324,7 @@
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "setup/service.py": {
-    "sha256": "8b50519b8a414672fcc48bce04f687ab728fd1c0cbf3fd77423a86c5a1143b38",
+    "sha256": "b28d5ab8e928fb79757ae59f7d660adaa1bde7493a6a08119c614a64ac5b25b7",
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "setup/templates/autop-runner.service.tmpl": {

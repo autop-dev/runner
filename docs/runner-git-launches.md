@@ -90,6 +90,10 @@ launch. `testdb.py` runs fixed `docker inspect/run/start/exec` argv for the
 direct-host test PostgreSQL (control C99), and the compose template can add
 that database as a service; neither launches Git. The JSON inventory records a reason for each module/template,
 including conservative matches that do not launch processes today.
+`autop runner status` (`cli.py:cmd_status`) asks `setup/service.py:_supervisor`
+whether the direct-host runner process is alive, with the same fixed
+`launchctl print` / `systemctl --user is-active` argv `stopped` already used;
+the start command it prints is display-only. Neither launches Git.
 The issue CLI's assignee flags only change the validated arguments passed to
 the person's existing `gh issue create` process in `issues.py`; `cli.py` still
 only parses and dispatches that command, and neither module launches Git.

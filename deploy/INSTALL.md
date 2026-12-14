@@ -589,6 +589,10 @@ autop runner enroll --url https://api.autop.dev               # hidden prompt fo
 AUTOP_EXECUTION=direct-host autop runner run --once           # smoke: one job, then exit
 ```
 
+`autop runner status` says whether the runner process is running. Any SIGTERM is
+a drain, and a drained runner exits 0 and is not restarted, so a stray `pkill`
+leaves it down: status then prints `process STOPPED` and the command to start it.
+
 As a service:
 
 - **macOS** (LaunchAgent in your login session, where the Keychain login is):
