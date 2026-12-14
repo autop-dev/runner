@@ -12,7 +12,7 @@ def test_feature_instructions_require_blast_radius_pass():
     assert "every table, column, function, remote call or message field" in prompt
     assert "every other writer, reader and caller" in prompt
     assert "including code the diff does not touch" in prompt
-    assert "decide for each whether it still behaves correctly" in prompt
+    assert "state for each whether it still behaves correctly" in prompt
 
 
 def test_feature_instructions_ask_lockout_access_existing_data():
@@ -47,7 +47,10 @@ def test_feature_instructions_treat_notes_as_claims():
 def test_feature_instructions_require_blast_radius_record():
     prompt = rv.review_instructions()
     assert "lines that start with `BLAST-RADIUS:` and are not list items" in prompt
-    assert "one per changed surface, naming the other uses you checked" in prompt
+    assert (
+        "one per changed surface, naming the other uses you checked and stating "
+        "for each whether it still behaves correctly" in prompt
+    )
     assert "`BLAST-RADIUS: not read — <what>` line for each consumer" in prompt
 
 

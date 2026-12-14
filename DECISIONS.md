@@ -2242,5 +2242,13 @@ on `BLAST-RADIUS:` lines. Scoped re-reviews apply that pass to the meaning chang
 by the reviewed range. Feature results retain every chunk's record and add a
 not-recorded line when the reviewer supplied none without changing the verdict.
 
+The final-review prompt diverges because this is the review stage that has the
+checkout and declared read-only repositories needed to trace changed meanings
+through every consumer, and a spec-only review could otherwise approve a
+production hazard mandated by the spec. Reject keeping the core prompt unchanged
+and relying on its spec check or the coder's Notes: neither requires an explicit
+correctness conclusion for each other writer, reader and caller or records unread
+consumers for the published review.
+
 Pre-review, promotion review and the shared rubric remain byte-identical. No
 provider credential, protocol or version behavior changes.
