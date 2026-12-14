@@ -324,8 +324,8 @@
     "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
   },
   "setup/service.py": {
-    "sha256": "b28d5ab8e928fb79757ae59f7d660adaa1bde7493a6a08119c614a64ac5b25b7",
-    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+    "sha256": "231297dd103c1ae8f6bef195d8c1df5a0ee710c6631ed6ee55e6361c7d062c39",
+    "reason": "Setup service commands; unusable PID failures keep status unknown and upgrades blocked before supervisor queries; no argv, environment or Git launch changes; see other subprocess surfaces."
   },
   "setup/templates/autop-runner.service.tmpl": {
     "sha256": "a0a3722184543205f224233d6f052f6abd0b1da1e915f1481c67bb0a34b82214",

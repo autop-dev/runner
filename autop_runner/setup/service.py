@@ -289,7 +289,10 @@ def stopped(
     `state/runner.pid` (the direct-host state directory). Fails closed: a pid
     file that cannot be read, a supervisor that cannot be asked, or an answer
     it does not recognise, reads as still running."""
-    if not _pid_gone(state / PID_FILE_NAME, alive or _alive):
+    try:
+        if not _pid_gone(state / PID_FILE_NAME, alive or _alive):
+            return False
+    except (UnicodeError, OverflowError):
         return False
     return _supervisor(system, home=home, run=run) in _NO_PROCESS
 
@@ -349,14 +352,13 @@ def process_line(
     stay down with its config and credential in perfect order: status has to say
     so, and how to start it."""
     pid_file = state / PID_FILE_NAME
-    if not _pid_gone(pid_file, alive or _alive):
-        try:
+    unusable = f"process unknown (no usable pid in {pid_file})"
+    try:
+        if not _pid_gone(pid_file, alive or _alive):
             pid = int(pid_file.read_text())
-        except (OSError, ValueError):
-            pid = 0
-        if pid <= 0:
-            return f"process unknown (no usable pid in {pid_file})"
-        return f"process running (pid {pid})"
+            return f"process running (pid {pid})" if pid > 0 else unusable
+    except (OSError, ValueError, OverflowError):
+        return unusable
     found = _supervisor(system, home=home, run=run)
     if found == "running":
         return "process running"

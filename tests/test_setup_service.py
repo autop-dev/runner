@@ -636,3 +636,30 @@ def test_process_line_reads_the_recorded_pid(tmp_path, recorded, alive, expected
     assert expected in service.process_line(
         "Darwin", home=tmp_path, state=tmp_path, run=run, alive=lambda _pid: alive
     )
+
+
+@pytest.mark.parametrize("system", ["Darwin", "Linux"])
+@pytest.mark.parametrize(
+    "recorded", [b"\xff", b"999999999999999999999999999999"], ids=["utf8", "overflow"]
+)
+def test_unusable_pid_is_unknown_and_blocks_upgrade(
+    tmp_path, monkeypatch, system, recorded
+):
+    pid_file = tmp_path / service.PID_FILE_NAME
+    pid_file.write_bytes(recorded)
+
+    def kill(pid, signal):
+        assert recorded != b"\xff", "Invalid UTF-8 must not reach the process probe"
+        assert pid == int(recorded) and signal == 0
+        raise OverflowError("Python int too large to convert to C long")
+
+    def run(argv, **kwargs):
+        raise AssertionError(
+            f"An unusable pid must not fall back to the supervisor: {argv}"
+        )
+
+    monkeypatch.setattr(service.os, "kill", kill)
+    assert service.process_line(system, home=tmp_path, state=tmp_path, run=run) == (
+        f"process unknown (no usable pid in {pid_file})"
+    )
+    assert service.stopped(system, home=tmp_path, state=tmp_path, run=run) is False
