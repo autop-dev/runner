@@ -52,6 +52,8 @@ from __future__ import annotations
 import os
 from urllib.parse import unquote, urlsplit
 
+from autop_runner.forge.host import push_url
+
 # `git push`'s options (builtin/push.c), exact spellings only. A valued one
 # takes `--name=value` or the next argument; an optional-valued one only
 # `--name=value`.
@@ -223,7 +225,7 @@ def repo_refused(remote: str | None, urls: list[str] | None, repo: str) -> str |
     """The one-line refusal when the push to `remote` (whose push URLs git
     resolved to `urls`, None when it is no configured remote) could reach a
     repository other than `repo` (`owner/name`), else None."""
-    want = f"https://github.com/{repo}".lower()
+    want = push_url(repo).lower()
     if (
         remote
         and urls

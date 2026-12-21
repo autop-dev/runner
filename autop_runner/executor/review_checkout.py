@@ -11,6 +11,7 @@ from contextlib import ExitStack, contextmanager
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import gitops
 from autop_runner.executor.prepare import CLONE_TIMEOUT, READ_TIMEOUT
+from autop_runner.forge.host import pull_head_ref
 from autop_runner.redact import redact_text
 from autop_runner.worker import LeaseSession
 
@@ -148,7 +149,7 @@ def head_checkout(
                 "-q",
                 "--prune",
                 "origin",
-                f"refs/pull/{pr}/head",
+                pull_head_ref(pr),
                 timeout=CLONE_TIMEOUT,
             )
             if fetched.returncode:
@@ -158,7 +159,7 @@ def head_checkout(
                     "ls-remote",
                     "--exit-code",
                     "origin",
-                    f"refs/pull/{pr}/head",
+                    pull_head_ref(pr),
                     timeout=CLONE_TIMEOUT,
                 )
                 if remote_head.returncode == 2:

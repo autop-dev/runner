@@ -24,6 +24,7 @@ import re
 
 from autop_runner.executor import gitops
 from autop_runner.executor.implement_reuse import RECOVERABLE_IGNORED_DIRS
+from autop_runner.forge.host import pull_head_ref
 
 _SHA = re.compile(r"[0-9a-f]{40,64}")
 
@@ -183,7 +184,7 @@ def contained_in_pr(
     if number <= 0:
         return None
     fetched = gitops.sh(
-        ["git", "fetch", "--no-tags", "origin", f"refs/pull/{number}/head"],
+        ["git", "fetch", "--no-tags", "origin", pull_head_ref(number)],
         cwd=str(repo_dir),
         env=env,
     )

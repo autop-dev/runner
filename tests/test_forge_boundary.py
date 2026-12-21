@@ -1,8 +1,11 @@
 """Keep executor GitHub CLI calls behind ``autop_runner.forge``."""
 
 import ast
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from autop_runner.forge import host
 
 
 @dataclass(frozen=True)
@@ -10,10 +13,21 @@ class GhCall:
     line: int
 
 
+@dataclass(frozen=True)
+class ForgeLiteral:
+    line: int
+
+
 GH_ALLOWANCE = {
     "publication.py": 5,
     "remote_proof.py": 2,
 }
+
+LITERAL_EXCEPTIONS = {
+    "executor/authoring_prompt.py": (1, "agent prompt wording; out of scope"),
+}
+
+_FORGE_LITERAL_RE = re.compile(r"github\\?\.com|refs/pull/")
 
 
 def scan(source: str) -> list[GhCall]:
@@ -25,6 +39,32 @@ def scan(source: str) -> list[GhCall]:
         if isinstance(first, ast.Constant) and first.value == "gh":
             found.append(GhCall(node.lineno))
     return sorted(found, key=lambda call: call.line)
+
+
+def scan_literals(source: str) -> list[ForgeLiteral]:
+    tree = ast.parse(source)
+    docstrings = set()
+    for node in ast.walk(tree):
+        if not isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            continue
+        if (
+            node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and isinstance(node.body[0].value.value, str)
+        ):
+            docstrings.add(id(node.body[0].value))
+    found = [
+        ForgeLiteral(node.lineno)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+        and _FORGE_LITERAL_RE.search(node.value)
+    ]
+    return sorted(found, key=lambda literal: literal.line)
 
 
 def allowance_errors(
@@ -48,6 +88,25 @@ def allowance_errors(
     return errors
 
 
+def literal_errors(
+    literals: dict[str, list[ForgeLiteral]], exceptions: dict[str, tuple[int, str]]
+) -> list[str]:
+    errors = []
+    for path in sorted(set(literals) | set(exceptions)):
+        found = literals.get(path, [])
+        exception = exceptions.get(path)
+        details = ", ".join(f"line {literal.line}" for literal in found)
+        if exception is None:
+            errors.append(f"{path}: {details} (no exception)")
+            continue
+        allowed, reason = exception
+        if not reason.strip():
+            errors.append(f"{path}: exception has no reason")
+        if len(found) != allowed:
+            errors.append(f"{path}: expected {allowed} literal(s), found {len(found)}")
+    return errors
+
+
 def _tree_calls() -> dict[str, list[GhCall]]:
     root = Path(__file__).parents[1] / "autop_runner" / "executor"
     found = {}
@@ -55,6 +114,23 @@ def _tree_calls() -> dict[str, list[GhCall]]:
         calls = scan(path.read_text())
         if calls:
             found[path.relative_to(root).as_posix()] = calls
+    return found
+
+
+def _tree_literals() -> dict[str, list[ForgeLiteral]]:
+    package = Path(__file__).parents[1] / "autop_runner"
+    paths = [package / "config.py"]
+    paths.extend((package / "executor").rglob("*.py"))
+    paths.extend(
+        path
+        for path in (package / "credentials").rglob("*.py")
+        if path.name != "gh_wrapper.py"
+    )
+    found = {}
+    for path in paths:
+        literals = scan_literals(path.read_text())
+        if literals:
+            found[path.relative_to(package).as_posix()] = literals
     return found
 
 
@@ -91,3 +167,32 @@ def test_count_below_allowance_fails():
     assert allowance_errors(calls, {"new.py": 2}) == [
         "new.py: below allowance: lower it from 2 to 1"
     ]
+
+
+def test_no_forge_literals_outside_host():
+    assert literal_errors(_tree_literals(), LITERAL_EXCEPTIONS) == []
+
+
+def test_literal_rule_flags_code_and_skips_docstrings():
+    source = '''\
+"""github.com module documentation."""
+CODE = "github.com"
+
+def ref(number):
+    """A refs/pull/ example in documentation."""
+    return f"refs/pull/{number}/head"
+'''
+    assert scan_literals(source) == [ForgeLiteral(2), ForgeLiteral(6)]
+
+
+def test_host_values_are_todays():
+    assert host.WEB_BASE == "https://github.com/"
+    assert host.ORIGIN_RE.pattern == (
+        r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+        r"(?P<name>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
+    )
+    assert host.CREDENTIAL_HOST == "github.com"
+    assert host.CREDENTIAL_URL == "https://github.com"
+    assert host.REPO_PREFIXES == ("https://github.com/", "github.com/")
+    assert host.push_url("acme/app") == "https://github.com/acme/app"
+    assert host.pull_head_ref(31) == "refs/pull/31/head"

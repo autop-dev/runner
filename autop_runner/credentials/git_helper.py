@@ -14,6 +14,7 @@ import os
 import sys
 
 from autop_runner.credentials.broker import request_token
+from autop_runner.forge.host import CREDENTIAL_HOST, REPO_PREFIXES
 
 ENV_SOCKET = "AUTOP_TOKEN_SOCKET"
 ENV_JOB_REPO = "AUTOP_JOB_REPO"
@@ -35,7 +36,7 @@ def normalize_gh_repo(value: str) -> str:
     The wrapper and review guard must agree on which repository a gh read names.
     """
     value = value.strip()
-    for prefix in ("https://github.com/", "github.com/"):
+    for prefix in REPO_PREFIXES:
         if value.casefold().startswith(prefix):
             value = value[len(prefix) :]
             break
@@ -53,7 +54,7 @@ def main(argv: list[str] | None = None, stdin=None, stdout=None) -> int:
         if "=" in line:
             key, value = line.split("=", 1)
             attrs[key] = value
-    if attrs.get("protocol") != "https" or attrs.get("host") != "github.com":
+    if attrs.get("protocol") != "https" or attrs.get("host") != CREDENTIAL_HOST:
         return 0
     socket_path = os.environ.get(ENV_SOCKET)
     if not socket_path:
