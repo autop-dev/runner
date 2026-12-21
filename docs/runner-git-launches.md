@@ -90,6 +90,9 @@ are not runner Git launchers on writable job checkouts.
 Other inventoried process wrappers invoke Docker, service managers, package
 installers, provider login/status, `ps`, `id`, signals, or `gh` API/issue
 operations. Setup container probe scripts only test filesystem access.
+`forge/calls.py` owns the executor's `gh` argument lists and delegates their
+launch to the existing `gitops.sh` process boundary; its review-side reads add
+no Git command, credential handling or independent process launcher.
 Service/Compose templates start the runner or agent; they contain no Git
 launch. `testdb.py` runs fixed `docker inspect/run/start/exec` argv for the
 direct-host test PostgreSQL (control C99), and the compose template can add

@@ -27,10 +27,11 @@ import re
 import signal
 from collections.abc import Iterable
 
-from autop_runner.executor import gitops, rubric
+from autop_runner.executor import rubric
 from autop_runner.executor.diagnostics import bounded_tail_diagnostic
 from autop_runner.executor.outcome import RESULT_WITHHELD, RunOutcome
 from autop_runner.executor.publication import bounded_diagnostic
+from autop_runner.forge import calls as forge
 
 # The core's config.PR_REVIEW_MAX_DIFF_BYTES / PR_REVIEW_MAX_INVOCATIONS
 # defaults; the packet may override both per project.
@@ -45,21 +46,7 @@ _SHA = re.compile(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
 
 def pr_head_sha(repo: str, pr: int, env: dict | None = None) -> str:
     """The remote PR head (the core's `_pr_head_sha`), "" when unreadable."""
-    p = gitops.sh(
-        [
-            "gh",
-            "pr",
-            "view",
-            str(pr),
-            "--repo",
-            repo,
-            "--json",
-            "headRefOid",
-            "--jq",
-            ".headRefOid",
-        ],
-        env=env,
-    )
+    p = forge.pr_head_oid(repo, pr, env=env)
     sha = p.stdout.strip() if p.returncode == 0 else ""
     return sha.lower() if _SHA.fullmatch(sha) else ""
 
@@ -540,35 +527,12 @@ def build_context(
     returning ``None`` makes a GitHub retrieval failure explicit so they never
     mistake an empty/truncated command result for a reviewable patch.
     """
-    view = gitops.sh(
-        [
-            "gh",
-            "pr",
-            "view",
-            str(pr),
-            "--repo",
-            repo,
-            "--json",
-            "title,body",
-            "-q",
-            '.title + "\\n\\n" + .body',
-        ],
-        env=env,
-    )
+    view = forge.pr_title_body(repo, pr, env=env)
     if diff_range is None:
-        diff = gitops.sh(["gh", "pr", "diff", str(pr), "--repo", repo], env=env)
+        diff = forge.pr_diff(repo, pr, env=env)
     else:
         start, end = diff_range
-        diff = gitops.sh(
-            [
-                "gh",
-                "api",
-                "-H",
-                "Accept: application/vnd.github.v3.diff",
-                f"repos/{repo}/compare/{start}...{end}",
-            ],
-            env=env,
-        )
+        diff = forge.compare_diff(repo, start, end, env=env)
     if view.returncode != 0 or diff.returncode != 0:
         return None
     d = diff.stdout or ""
