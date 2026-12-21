@@ -121,11 +121,7 @@ def _tree_literals() -> dict[str, list[ForgeLiteral]]:
     package = Path(__file__).parents[1] / "autop_runner"
     paths = [package / "config.py"]
     paths.extend((package / "executor").rglob("*.py"))
-    paths.extend(
-        path
-        for path in (package / "credentials").rglob("*.py")
-        if path.name != "gh_wrapper.py"
-    )
+    paths.extend((package / "credentials").rglob("*.py"))
     found = {}
     for path in paths:
         literals = scan_literals(path.read_text())
@@ -171,6 +167,25 @@ def test_count_below_allowance_fails():
 
 def test_no_forge_literals_outside_host():
     assert literal_errors(_tree_literals(), LITERAL_EXCEPTIONS) == []
+
+
+def test_literal_tree_flags_gh_wrapper(monkeypatch):
+    read_text = Path.read_text
+    wrapper = Path(__file__).parents[1] / "autop_runner/credentials/gh_wrapper.py"
+    literal_line = len(read_text(wrapper).splitlines()) + 2
+
+    def read_with_forge_literal(path):
+        source = read_text(path)
+        if path.name == "gh_wrapper.py":
+            return source + '\nFORGE_HOST = "github.com"\n'
+        return source
+
+    monkeypatch.setattr(Path, "read_text", read_with_forge_literal)
+
+    literals = _tree_literals()
+    assert literal_errors(literals, LITERAL_EXCEPTIONS) == [
+        f"credentials/gh_wrapper.py: line {literal_line} (no exception)"
+    ]
 
 
 def test_literal_rule_flags_code_and_skips_docstrings():
