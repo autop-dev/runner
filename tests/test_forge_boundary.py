@@ -10,10 +10,7 @@ class GhCall:
     line: int
 
 
-GH_ALLOWANCE = {
-    "publication.py": 5,
-    "remote_proof.py": 2,
-}
+GH_ALLOWANCE = {}
 
 
 def scan(source: str) -> list[GhCall]:
@@ -72,6 +69,10 @@ def test_tree_matches_allowance():
         }
         & GH_ALLOWANCE.keys()
     )
+
+
+def test_gh_allowance_is_empty():
+    assert GH_ALLOWANCE == {}
 
 
 def test_count_above_allowance_fails():

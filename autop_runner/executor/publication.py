@@ -53,6 +53,7 @@ from autop_runner.executor.diagnostics import (
 from autop_runner.executor.gitops import head_sha, sh, wt_clean
 from autop_runner.executor.outcome import PublicationVerification, RunOutcome
 from autop_runner.executor.remote_proof import observe_remote_branch, resolve_pr_head
+from autop_runner.forge import calls as forge
 
 log = logging.getLogger("autop.runner.publication")
 
@@ -373,24 +374,7 @@ def pr_for_branch(
     owner = repo.partition("/")[0]
     for attempt in range(1, PR_LOOKUP_ATTEMPTS + 1):
         try:
-            p = sh(
-                [
-                    "gh",
-                    "api",
-                    f"repos/{repo}/pulls",
-                    "--method",
-                    "GET",
-                    "-f",
-                    "state=open",
-                    "-F",
-                    "per_page=1",
-                    "-f",
-                    f"head={owner}:{branch}",
-                    "--jq",
-                    ".[0].number // empty",
-                ],
-                env=env,
-            )
+            p = forge.open_pr_number_for_head(repo, owner, branch, env=env, sh=sh)
         except (OSError, subprocess.TimeoutExpired) as exc:
             failure = PRLookupFailure(
                 f"PR lookup failed for {repo}@{branch}: gh could not run: {type(exc).__name__}"
@@ -441,7 +425,7 @@ def pr_refs(repo: str, pr: int, env: dict | None = None) -> dict | None:
     # gh's GraphQL projection may return nameWithOwner="" for App-authored
     # PRs. REST supplies the actual head repository without inferring it from
     # the target: a fork must still fail the caller's same-repository check.
-    p = sh(["gh", "api", f"repos/{repo}/pulls/{pr}"], env=env)
+    p = forge.pull(repo, pr, env=env, sh=sh)
     if p.returncode != 0:
         return None
     try:
@@ -567,24 +551,15 @@ def create_draft_pr(
                 "recovery. Pre-PR review did not approve this description."
             )
     try:
-        created = sh(
-            [
-                "gh",
-                "pr",
-                "create",
-                "--draft",
-                *(["--label", label] if label else []),
-                "--repo",
-                repo,
-                "--head",
-                branch,
-                *(["--base", base] if base else []),
-                "--title",
-                title,
-                "--body",
-                body,
-            ],
+        created = forge.create_draft_pr(
+            repo,
+            branch,
+            base,
+            title,
+            body,
+            label,
             env=env,
+            sh=sh,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return PRLookupFailure(
@@ -633,21 +608,7 @@ def standard_pr_title(repo: str, issue: int, env: dict | None = None) -> str:
     reviewed description. An unreadable issue falls back to a neutral name
     that still says what the PR is for, never to a "recovery" label."""
     try:
-        read = sh(
-            [
-                "gh",
-                "issue",
-                "view",
-                str(issue),
-                "--repo",
-                repo,
-                "--json",
-                "title",
-                "--jq",
-                ".title",
-            ],
-            env=env,
-        )
+        read = forge.issue_title(repo, issue, env=env, sh=sh)
     except (OSError, subprocess.TimeoutExpired):
         read = None
     title = (
@@ -662,9 +623,7 @@ def _post_repair_note(repo: str, pr: int, note: str, env: dict | None) -> None:
     ignores the Coder App's own comments, so the note never becomes feedback."""
     body = f"{REPAIR_MARKER}\n**Autop repair:** {note}"
     try:
-        posted = sh(
-            ["gh", "pr", "comment", str(pr), "--repo", repo, "--body", body], env=env
-        )
+        posted = forge.comment_pr(repo, pr, body, env=env, sh=sh)
     except (OSError, subprocess.TimeoutExpired) as exc:
         log.warning("repair note for %s#%s: gh could not run: %s", repo, pr, exc)
         return

@@ -34,6 +34,7 @@ from autop_runner.executor.diagnostics import (
     gh_retryable,
 )
 from autop_runner.executor.gitops import sh
+from autop_runner.forge import calls as forge
 
 log = logging.getLogger("autop.runner.publication")
 
@@ -192,18 +193,7 @@ def observe_api_branch(
     encoded = urllib.parse.quote(branch, safe="")
     since = credential_check.mark(env)
     try:
-        result = sh(
-            [
-                "gh",
-                "api",
-                f"repos/{repo}/git/ref/heads/{encoded}",
-                "--method",
-                "GET",
-                "--jq",
-                ".object.sha",
-            ],
-            env=env,
-        )
+        result = forge.branch_ref(repo, encoded, env=env, sh=sh)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return RemoteBranchObservation(
             "query_failed",
@@ -297,9 +287,7 @@ def resolve_pr_head(repo: str, pr: int, env: dict | None = None) -> PRHeadResolu
     reason = ""
     for attempt in range(1, LOOKUP_ATTEMPTS + 1):
         try:
-            p = sh(
-                ["gh", "api", f"repos/{repo}/pulls/{pr}", "--method", "GET"], env=env
-            )
+            p = forge.pull_get(repo, pr, env=env, sh=sh)
         except (OSError, subprocess.TimeoutExpired) as exc:
             answer = (
                 f"PR #{pr} head lookup in {repo} could not run: {type(exc).__name__}"
