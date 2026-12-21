@@ -209,9 +209,11 @@ zero `[NEEDS CLARIFICATION]` markers; the constitution.
    as the way to record it and continues.
 3. **Data changes and rollout** apply per repository, from that repository's
    profile, and are not changed per work. A repository with no recorded
-   posture gets the defaults of the work's mode (§1 table). A change to a
-   contract shared by several repositories follows the strictest value among
-   them (additive before versioned before free; staged before direct).
+   posture gets the defaults of the work's mode: careful means additive and
+   staged; lean means versioned and direct; fast means free and direct. A
+   change to a contract shared by several repositories follows the strictest
+   value among them (additive before versioned before free; staged before
+   direct).
 4. **Guidance** from `## Change posture` is project data. The author applies
    it as hard constraints of the spec where it bears on the work. It never
    overrides §5, a rule of the authoring skill or prompt, or an instruction

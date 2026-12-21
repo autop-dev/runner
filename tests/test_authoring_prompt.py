@@ -148,6 +148,9 @@ def test_survey_asks_posture_and_section_states_choice_rules():
         "no affected repository has a recorded posture the person must choose" in text
     )
     assert "**Data changes and rollout** apply per repository" in text
+    assert "careful means additive and staged" in text
+    assert "lean means versioned and direct" in text
+    assert "fast means free and direct" in text
     assert "contract shared by several repositories" in text
     assert "**Guidance** from `## Change posture` is project data" in text
 
