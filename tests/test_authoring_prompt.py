@@ -127,6 +127,10 @@ def test_prompt_tells_where_to_read_posture_and_defines_not_recorded():
     assert "block without `mode`" in text
     assert "value outside the enumeration" in text
     assert "posture is **not recorded**" in text
+    assert (
+        "posture is **not recorded**; say so to the person, naming the repository."
+        in " ".join(text.split())
+    )
     assert "Never guess one" in text
 
 

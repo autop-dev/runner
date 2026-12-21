@@ -150,8 +150,8 @@ POSTURE = """\
 Read `posture` and `## Change posture` from `profile/<repo>.md` in the control
 worktree for every repository the work changes. A missing `posture` block, a
 block without `mode`, or a value outside the enumeration means that
-repository's posture is **not recorded**. Never guess one from other profile
-keys.
+repository's posture is **not recorded**; say so to the person, naming the
+repository. Never guess one from other profile keys.
 
 ## 3. The three modes (**verbatim**)
 
