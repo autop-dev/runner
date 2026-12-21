@@ -204,3 +204,116 @@ def pr_heads_for_branch(repo: str, branch: str, state: str, env=None, sh=None):
         env=env,
         sh=sh,
     )
+
+
+def open_pr_number_for_head(repo: str, owner: str, branch: str, env=None, sh=None):
+    return _run(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/pulls",
+            "--method",
+            "GET",
+            "-f",
+            "state=open",
+            "-F",
+            "per_page=1",
+            "-f",
+            f"head={owner}:{branch}",
+            "--jq",
+            ".[0].number // empty",
+        ],
+        env=env,
+        sh=sh,
+    )
+
+
+def pull(repo: str, pr: int, env=None, sh=None):
+    return _run(
+        ["gh", "api", f"repos/{repo}/pulls/{pr}"],
+        env=env,
+        sh=sh,
+    )
+
+
+def create_draft_pr(
+    repo: str,
+    head: str,
+    base: str | None,
+    title: str,
+    body: str,
+    labels: str | None = None,
+    env=None,
+    sh=None,
+):
+    return _run(
+        [
+            "gh",
+            "pr",
+            "create",
+            "--draft",
+            *(["--label", labels] if labels else []),
+            "--repo",
+            repo,
+            "--head",
+            head,
+            *(["--base", base] if base else []),
+            "--title",
+            title,
+            "--body",
+            body,
+        ],
+        env=env,
+        sh=sh,
+    )
+
+
+def issue_title(repo: str, issue: int, env=None, sh=None):
+    return _run(
+        [
+            "gh",
+            "issue",
+            "view",
+            str(issue),
+            "--repo",
+            repo,
+            "--json",
+            "title",
+            "--jq",
+            ".title",
+        ],
+        env=env,
+        sh=sh,
+    )
+
+
+def comment_pr(repo: str, pr: int, body: str, env=None, sh=None):
+    return _run(
+        ["gh", "pr", "comment", str(pr), "--repo", repo, "--body", body],
+        env=env,
+        sh=sh,
+    )
+
+
+def branch_ref(repo: str, branch: str, env=None, sh=None):
+    return _run(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/git/ref/heads/{branch}",
+            "--method",
+            "GET",
+            "--jq",
+            ".object.sha",
+        ],
+        env=env,
+        sh=sh,
+    )
+
+
+def pull_get(repo: str, pr: int, env=None, sh=None):
+    return _run(
+        ["gh", "api", f"repos/{repo}/pulls/{pr}", "--method", "GET"],
+        env=env,
+        sh=sh,
+    )
