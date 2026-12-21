@@ -17,6 +17,7 @@ import pathlib
 
 from autop_runner.executor import gitops, implementation_hold, publication
 from autop_runner.executor.outcome import RunOutcome
+from autop_runner.forge import calls as forge
 
 
 def has_pushed_branch_work(
@@ -46,21 +47,7 @@ def has_pushed_branch_work(
 
 
 def issue_labels(repo: str, issue: int, env: dict | None) -> set[str] | None:
-    p = gitops.sh(
-        [
-            "gh",
-            "issue",
-            "view",
-            str(issue),
-            "--repo",
-            repo,
-            "--json",
-            "labels",
-            "-q",
-            ".labels[].name",
-        ],
-        env=env,
-    )
+    p = forge.issue_labels(repo, issue, env=env)
     if p.returncode != 0:
         return None
     return {line.strip() for line in p.stdout.splitlines() if line.strip()}
@@ -73,13 +60,10 @@ def issue_closed_with_marker(
     core's `_issue_closed_with_autopilot_marker`): the issue is closed and its
     *newest* comment starts with the marker. Agent prose is not a completion
     signal, and both reads fail closed."""
-    issue_p = gitops.sh(["gh", "api", f"repos/{repo}/issues/{issue}"], env=env)
+    issue_p = forge.issue(repo, issue, env=env)
     if issue_p.returncode != 0:
         return False
-    comments_p = gitops.sh(
-        ["gh", "api", f"repos/{repo}/issues/{issue}/comments", "--paginate", "--slurp"],
-        env=env,
-    )
+    comments_p = forge.issue_comments(repo, issue, env=env)
     if comments_p.returncode != 0:
         return False
     try:

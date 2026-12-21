@@ -42,6 +42,7 @@ from autop_runner.executor.routing import (
 )
 from autop_runner.executor.runtime import run_agent
 from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.forge import calls as forge
 
 log = logging.getLogger("autop.runner.implement_recovery")
 
@@ -89,24 +90,7 @@ def branch_pr_heads(
     uncertainty simply retains the existing attempt for a human or later run.
     """
     try:
-        p = gitops.sh(
-            [
-                "gh",
-                "pr",
-                "list",
-                "--repo",
-                repo,
-                "--head",
-                branch,
-                "--state",
-                state,
-                "--json",
-                "headRefOid",
-                "-q",
-                ".[].headRefOid",
-            ],
-            env=env,
-        )
+        p = forge.pr_heads_for_branch(repo, branch, state, env=env)
     except OSError as e:
         log.warning(f"worktree: {state} PR lookup failed for {repo}@{branch}: {e!r}")
         return None
