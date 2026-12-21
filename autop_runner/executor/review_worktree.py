@@ -38,6 +38,7 @@ from autop_runner.executor.review_preflight import (  # noqa: F401 (re-exported)
     reset_review_worktree,
     review_worktree,
 )
+from autop_runner.forge import calls as forge
 
 log = logging.getLogger("autop.runner.review_worktree")
 
@@ -455,21 +456,7 @@ def pr_base(repo: str, pr: int, env: dict | None = None) -> str:
     for the same reason: this runs on a path that used to make no call at all, so
     an env without `gh` on its PATH must degrade, not take down a working job."""
     try:
-        p = gitops.sh(
-            [
-                "gh",
-                "pr",
-                "view",
-                str(pr),
-                "--repo",
-                repo,
-                "--json",
-                "baseRefName",
-                "-q",
-                ".baseRefName",
-            ],
-            env=env,
-        )
+        p = forge.pr_base_ref(repo, pr, env=env)
     except OSError as e:
         log.warning(f"pr_base: {repo}#{pr} lookup failed: {e!r}")
         return ""
@@ -577,19 +564,7 @@ def coder_reply_snapshot(
     ``None`` and completion fails closed on the ordinary charged path.
     """
     try:
-        p = gitops.sh(
-            [
-                "gh",
-                "pr",
-                "view",
-                str(pr),
-                "--repo",
-                repo,
-                "--json",
-                "headRefOid,comments",
-            ],
-            env=env,
-        )
+        p = forge.pr_head_and_comments(repo, pr, env=env)
     except OSError:
         return None
     if p.returncode:

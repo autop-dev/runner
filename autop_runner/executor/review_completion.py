@@ -53,6 +53,7 @@ from autop_runner.executor.prompts import Conventions
 from autop_runner.executor.routing import AgentConfig, FlowRoute, reclassified
 from autop_runner.executor.runtime import resume_session_args, run_agent
 from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.forge import calls as forge
 
 # The trusted reply's binding to the exact PR comment — or formal review —
 # that started the round. The ids are plane-owned (webhook) and validated
@@ -137,16 +138,7 @@ def thread_reply_snapshot(
     round, an inline one is never inferred from an unavailable read.
     """
     try:
-        result = gitops.sh(
-            [
-                "gh",
-                "api",
-                f"repos/{repo}/pulls/{pr}/comments?per_page=100",
-                "--paginate",
-                "--slurp",
-            ],
-            env=env,
-        )
+        result = forge.pr_review_comments(repo, pr, env=env)
     except OSError:
         return None
     if result.returncode != 0:

@@ -195,14 +195,6 @@
     "sha256": "7892dd70b80007ab5a0620191ccad4c648744979fa495730093812e3de672dbc",
     "reason": "PR-head and optional base fetches plus detached-worktree lifecycle run under the clone repository lock and delegate every Git command to inspected gitops.sh."
   },
-  "executor/review_completion.py": {
-    "sha256": "6ac97fe3f6d6c3e7a64aa0d85796d354cdda4b5582e8000f530d70537ccdfa18",
-    "reason": "Existing command-wrapper caller; Git delegates to inspected gitops and provider commands to agent runtime."
-  },
-  "executor/review_diff.py": {
-    "sha256": "a594c8405e6aca09ed1a27b8d2332b20dcef987a5648e448cd22ab26d61365b9",
-    "reason": "Existing command-wrapper caller; Git delegates to inspected gitops and provider commands to agent runtime."
-  },
   "executor/review_preflight.py": {
     "sha256": "065d9809808c53cc3c8a25701cd4400b9afcc2cb551d751856089a552fd0896b",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
@@ -212,7 +204,7 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/review_worktree.py": {
-    "sha256": "e30a13c5437841d7e8ddc09bed61b179d3fb06c63d7910b9862eba6c47839c51",
+    "sha256": "477b950c175c586b6f42e357e09a02845a036c05055200a237872a88fd0817f7",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/runtime.py": {
@@ -238,6 +230,10 @@
   "executor/toolchain.py": {
     "sha256": "b5e2141733bd4ea4bf9dbe6b65ce364bf41a7c606f9b3e34e8f5d5c23c456f8c",
     "reason": "Trusted mise version/installation commands in isolated toolchain configuration; no job-checkout Git launcher."
+  },
+  "forge/calls.py": {
+    "sha256": "2282f5003f2baa21d3c9c74cb506213a8238b525a41a9781c59c4ed308b8a32c",
+    "reason": "GitHub CLI reads delegate to the existing gitops.sh process boundary; no Git command or independent launcher."
   },
   "gitenv.py": {
     "sha256": "aaa1335317bce78cb0db2cb16e945adbec121ca406d5f3b24708a7118b8c16ea",
