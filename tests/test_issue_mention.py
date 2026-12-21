@@ -435,16 +435,16 @@ def test_the_snapshot_fails_closed_on_malformed_data(monkeypatch):
         return lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout, "")
 
     monkeypatch.setattr(
-        issue_mention.gitops,
-        "sh",
+        issue_mention.forge,
+        "issue_comments_page100",
         fake(json.dumps([[{"id": 5, "body": "x", "user": None}]])),
     )
     assert (
         issue_mention.completion_snapshot("o/r", 7, env={}, coder_bot="c[bot]") is None
     )
     monkeypatch.setattr(
-        issue_mention.gitops,
-        "sh",
+        issue_mention.forge,
+        "issue_comments_page100",
         fake(
             json.dumps(
                 [

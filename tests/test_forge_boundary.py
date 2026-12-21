@@ -11,10 +11,6 @@ class GhCall:
 
 
 GH_ALLOWANCE = {
-    "implement_publish.py": 3,
-    "implement_recovery.py": 1,
-    "implementation_hold.py": 1,
-    "issue_mention.py": 1,
     "publication.py": 5,
     "remote_proof.py": 2,
 }
@@ -69,6 +65,10 @@ def test_tree_matches_allowance():
             "review_diff.py",
             "review_worktree.py",
             "review_completion.py",
+            "implement_publish.py",
+            "implement_recovery.py",
+            "implementation_hold.py",
+            "issue_mention.py",
         }
         & GH_ALLOWANCE.keys()
     )

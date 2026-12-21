@@ -120,3 +120,87 @@ def pr_review_comments(repo: str, pr: int, env=None, sh=None):
         env=env,
         sh=sh,
     )
+
+
+def issue_labels(repo: str, issue: int, env=None, sh=None):
+    return _run(
+        [
+            "gh",
+            "issue",
+            "view",
+            str(issue),
+            "--repo",
+            repo,
+            "--json",
+            "labels",
+            "-q",
+            ".labels[].name",
+        ],
+        env=env,
+        sh=sh,
+    )
+
+
+def issue(repo: str, issue: int, env=None, sh=None):
+    return _run(
+        ["gh", "api", f"repos/{repo}/issues/{issue}"],
+        env=env,
+        sh=sh,
+    )
+
+
+def issue_comments(repo: str, issue: int, env=None, sh=None):
+    return _run(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/issues/{issue}/comments",
+            "--paginate",
+            "--slurp",
+        ],
+        env=env,
+        sh=sh,
+    )
+
+
+def api_get(path: str, paginate: bool = False, env=None, sh=None):
+    argv = ["gh", "api", path]
+    if paginate:
+        argv += ["--paginate", "--slurp"]
+    return _run(argv, env=env, sh=sh)
+
+
+def issue_comments_page100(repo: str, issue: int, env=None, sh=None):
+    return _run(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/issues/{issue}/comments?per_page=100",
+            "--paginate",
+            "--slurp",
+        ],
+        env=env,
+        sh=sh,
+    )
+
+
+def pr_heads_for_branch(repo: str, branch: str, state: str, env=None, sh=None):
+    return _run(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            repo,
+            "--head",
+            branch,
+            "--state",
+            state,
+            "--json",
+            "headRefOid",
+            "-q",
+            ".[].headRefOid",
+        ],
+        env=env,
+        sh=sh,
+    )

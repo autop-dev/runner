@@ -17,6 +17,8 @@ def _assert_call(function, args, expected):
         seen.append((argv, kwargs))
         return result
 
+    if isinstance(expected, str):
+        expected = expected.split()
     assert function(*args, env=ENV, sh=sh) is result
     assert seen == [(expected, {"env": ENV})]
 
@@ -128,6 +130,58 @@ def test_pr_review_comments_argv():
             "--paginate",
             "--slurp",
         ],
+    )
+
+
+def test_issue_labels_argv():
+    _assert_call(
+        calls.issue_labels,
+        ("o/r", 7),
+        "gh issue view 7 --repo o/r --json labels -q .labels[].name",
+    )
+
+
+def test_issue_argv():
+    _assert_call(calls.issue, ("o/r", 7), ["gh", "api", "repos/o/r/issues/7"])
+
+
+def test_issue_comments_argv():
+    _assert_call(
+        calls.issue_comments,
+        ("o/r", 7),
+        "gh api repos/o/r/issues/7/comments --paginate --slurp",
+    )
+
+
+def test_api_get_argv():
+    _assert_call(
+        calls.api_get,
+        ("repos/o/r/issues/7",),
+        ["gh", "api", "repos/o/r/issues/7"],
+    )
+    _assert_call(
+        calls.api_get,
+        ("repos/o/r/issues/7/dependencies/blocked_by", True),
+        "gh api repos/o/r/issues/7/dependencies/blocked_by --paginate --slurp",
+    )
+
+
+def test_issue_comments_page100_argv():
+    _assert_call(
+        calls.issue_comments_page100,
+        ("o/r", 7),
+        "gh api repos/o/r/issues/7/comments?per_page=100 --paginate --slurp",
+    )
+
+
+def test_pr_heads_for_branch_argv():
+    _assert_call(
+        calls.pr_heads_for_branch,
+        ("o/r", "feat/issue-7", "open"),
+        (
+            "gh pr list --repo o/r --head feat/issue-7 --state open "
+            "--json headRefOid -q .[].headRefOid"
+        ),
     )
 
 
