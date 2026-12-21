@@ -185,6 +185,123 @@ def test_pr_heads_for_branch_argv():
     )
 
 
+def test_open_pr_number_for_head_argv():
+    _assert_call(
+        calls.open_pr_number_for_head,
+        ("o/r", "o", "feat/issue-7"),
+        [
+            "gh",
+            "api",
+            "repos/o/r/pulls",
+            "--method",
+            "GET",
+            "-f",
+            "state=open",
+            "-F",
+            "per_page=1",
+            "-f",
+            "head=o:feat/issue-7",
+            "--jq",
+            ".[0].number // empty",
+        ],
+    )
+
+
+def test_pull_argv():
+    _assert_call(calls.pull, ("o/r", 7), ["gh", "api", "repos/o/r/pulls/7"])
+
+
+def test_create_draft_pr_argv_with_and_without_labels():
+    common = [
+        "gh",
+        "pr",
+        "create",
+        "--draft",
+        "--repo",
+        "o/r",
+        "--head",
+        "feat/issue-7",
+        "--base",
+        "epic/103-forge-seam",
+        "--title",
+        "Refactor publication",
+        "--body",
+        "Closes #7",
+    ]
+    _assert_call(
+        calls.create_draft_pr,
+        (
+            "o/r",
+            "feat/issue-7",
+            "epic/103-forge-seam",
+            "Refactor publication",
+            "Closes #7",
+        ),
+        common,
+    )
+    _assert_call(
+        calls.create_draft_pr,
+        (
+            "o/r",
+            "feat/issue-7",
+            "epic/103-forge-seam",
+            "Refactor publication",
+            "Closes #7",
+            "autop",
+        ),
+        [*common[:4], "--label", "autop", *common[4:]],
+    )
+
+
+def test_issue_title_argv():
+    _assert_call(
+        calls.issue_title,
+        ("o/r", 7),
+        "gh issue view 7 --repo o/r --json title --jq .title",
+    )
+
+
+def test_comment_pr_argv():
+    _assert_call(
+        calls.comment_pr,
+        ("o/r", 7, "<!-- autop:repair-note -->\nnote"),
+        [
+            "gh",
+            "pr",
+            "comment",
+            "7",
+            "--repo",
+            "o/r",
+            "--body",
+            "<!-- autop:repair-note -->\nnote",
+        ],
+    )
+
+
+def test_branch_ref_argv():
+    _assert_call(
+        calls.branch_ref,
+        ("o/r", "feat%2Fissue-7"),
+        [
+            "gh",
+            "api",
+            "repos/o/r/git/ref/heads/feat%2Fissue-7",
+            "--method",
+            "GET",
+            "--jq",
+            ".object.sha",
+        ],
+    )
+
+
+def test_pull_get_argv():
+    _assert_call(
+        calls.pull_get,
+        ("o/r", 7),
+        ["gh", "api", "repos/o/r/pulls/7", "--method", "GET"],
+    )
+
+
 def test_default_sh_is_resolved_at_call_time(monkeypatch):
     seen = []
 
