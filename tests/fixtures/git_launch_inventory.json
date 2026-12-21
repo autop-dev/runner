@@ -4,12 +4,12 @@
     "reason": "Docker and service-manager runner-status probes and worker delegation; no direct Git launcher."
   },
   "config.py": {
-    "sha256": "32bd28373bf3aabdcfedcbac7d7931e849d2341bedb2c718ded8aa1d03cd1c91",
-    "reason": "Runner Git: _origin_name inspects and binds its -C checkout."
+    "sha256": "14e72282e53d3adcb4c5398009a97d0865da9fd41d4d91c7670b9dc6b22af82b",
+    "reason": "Runner Git: _origin_name inspects and binds its -C checkout; the shared origin matcher changes no launch behavior."
   },
   "credentials/env.py": {
-    "sha256": "d4e3a49413d44e8985ec93db5d831e4409fc04701a1d79094c6e81de461ce0fe",
-    "reason": "Runner --exec-path probe hardened; generated Git shims inherit runner binding or exempt agent environment."
+    "sha256": "a16a393f0e5ff70da004763d6235ad9fc66b941d58e255459213263521d77b55",
+    "reason": "Runner --exec-path probe hardened; generated Git shims inherit runner binding or exempt agent environment, with the same shared credential URL."
   },
   "credentials/gh_wrapper.py": {
     "sha256": "d1bb3e3056753ebae8e608cf14b1d34d4879936c7d0386927a75a3bd686fa2f9",
@@ -116,8 +116,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implementation_hold.py": {
-    "sha256": "4d02ec443d4f7e3def688a6169d9bcf0394c9a31883286cf1436216aca643ba2",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "1813428769da441f752fcaa5bc7df49e86775616b004c4e98d617726de4640e1",
+    "reason": "Executor orchestration/data: the shared host preserves dependency URL matching; Git delegates to inspected gitops/prepare/read_repos and no independent Git process is added."
   },
   "executor/issue_comment.py": {
     "sha256": "f861d55968d87edadec4f31f94b70548a3cf46886cf3bfe374a0c4095ac69969",
@@ -144,8 +144,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/prepare.py": {
-    "sha256": "5081357be68fefda409cafa27e7d3158e47b6d705debd2ea021e876340a422a2",
-    "reason": "Runner Git callback: harden fresh clone; inspect/bind all existing-checkout commands."
+    "sha256": "5ff9cdf0cd424aa7b2000c48580629ddbfc3c3da70eab9add0011a6b7b774796",
+    "reason": "Runner Git callback: harden fresh clone and inspect/bind all existing-checkout commands; the shared default clone base preserves argv."
   },
   "executor/prompts.py": {
     "sha256": "f60ac23cee0d5946ea8c8e6b2ab54f31d14365513e1f18541ebb3e5647eafcc2",
@@ -176,8 +176,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/reap_inspect.py": {
-    "sha256": "e2895e4712a25e403bd33d39e507950cabecb0ac9724d7d74da515ac4685b014",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "7e5ede40a04142864f37a0dfa1fc0b1ff8cdb0336ae67af17cb9cf71dbae3af3",
+    "reason": "Executor orchestration/data: the shared PR-head ref preserves fetch argv; Git delegates to inspected gitops and no independent Git process is added."
   },
   "executor/remote_proof.py": {
     "sha256": "d2e61b7193350df4feb77a086e54619cca7471470773a94b784334fbdc004986",
@@ -192,8 +192,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/review_checkout.py": {
-    "sha256": "7892dd70b80007ab5a0620191ccad4c648744979fa495730093812e3de672dbc",
-    "reason": "PR-head and optional base fetches plus detached-worktree lifecycle run under the clone repository lock and delegate every Git command to inspected gitops.sh."
+    "sha256": "bf84296747ce1e840b41f7b4a1697811852ea02b432534e77b94e0ca8e40e826",
+    "reason": "PR-head and optional base fetches plus detached-worktree lifecycle run under the clone lock and inspected gitops.sh; the shared PR-head ref preserves argv."
   },
   "executor/review_preflight.py": {
     "sha256": "065d9809808c53cc3c8a25701cd4400b9afcc2cb551d751856089a552fd0896b",

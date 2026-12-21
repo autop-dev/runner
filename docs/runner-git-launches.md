@@ -32,6 +32,9 @@ points above. These callers are also covered when they contain Git argv or
 process API references. `review_checkout.head_checkout` performs the PR-head
 and optional PR-base fetches under the clone's repository lock through
 `gitops.sh`; the detached review worktree remains runner-owned and read-only.
+Shared forge host constants only centralize the existing clone URL, origin
+matcher, credential URL and PR-head ref; they do not change process argv,
+environment hardening, repository locking or launch ownership.
 
 ## Mixed-account shims and agent-owned commands
 

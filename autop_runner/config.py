@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from autop_runner import gitenv
+from autop_runner.forge.host import ORIGIN_RE
 from autop_runner.protocol import RUNTIMES
 
 SCHEMA_VERSION = 1
@@ -33,10 +34,7 @@ _FLUTTER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _TEST_DB_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _TEST_DB_ENV_REFUSED_PREFIXES = ("AUTOP", "GIT_", "GH_", "GITHUB_", "SSH_")
 _TEST_DB_ENV_REFUSED_WORDS = ("TOKEN", "SECRET", "PASSWORD", "KEY", "CREDENTIAL")
-_ORIGIN_RE = re.compile(
-    r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
-    r"(?P<name>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
-)
+_ORIGIN_RE = ORIGIN_RE
 
 
 def git_read_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
