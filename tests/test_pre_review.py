@@ -1048,13 +1048,18 @@ def test_a_fixed_report_of_a_prior_blocker_starts_no_repair(
 
 
 @pytest.mark.parametrize(
-    "status",
+    "finding",
     [
-        "FIXED: partially; still unguarded on retry",
-        "FIXED. But the query is still injectable",
+        "- [BLOCKING] x.py:3 (missing guard) — FIXED: partially; still unguarded on retry",
+        "- [BLOCKING] x.py:3 (missing guard) — FIXED. But the query is still injectable",
+        "- [BLOCKING] x.py:3 — FIXED: except the retry path",
+        "- [BLOCKING] x.py:3 — FIXED: the retry path is not guarded",
+        "- [BLOCKING] x.py:3 (partially; retry still open) — FIXED",
     ],
 )
-def test_a_partly_fixed_prior_blocker_is_repaired(reads, tmp_path, monkeypatch, status):
+def test_a_partly_fixed_prior_blocker_is_repaired(
+    reads, tmp_path, monkeypatch, finding
+):
     seen = []
 
     def fix(_ctx, blockers):
@@ -1062,7 +1067,6 @@ def test_a_partly_fixed_prior_blocker_is_repaired(reads, tmp_path, monkeypatch, 
         return prv.PreReviewFixOutcome(True, "", pushed_sha=SHA)
 
     monkeypatch.setattr(prv, "pre_review_fix", fix)
-    finding = f"- [BLOCKING] x.py:3 (missing guard) — {status}"
     block = _flow(
         reads,
         tmp_path,
@@ -1071,6 +1075,50 @@ def test_a_partly_fixed_prior_blocker_is_repaired(reads, tmp_path, monkeypatch, 
     )
     assert seen == [finding]
     assert block["blockers"] is True
+
+
+def test_unparsed_problem_prevents_resolved_recap_override(
+    reads, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        prv, "pre_review_fix", lambda *a: pytest.fail("unparsed lines are not repaired")
+    )
+    unparsed = "1. [BLOCKING] y.py:9 — SQL injection"
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(
+            True, f"VERDICT: REQUEST_CHANGES\n- [BLOCKING] x.py:3 — FIXED\n{unparsed}"
+        ),
+        anchors=[SCOPE],
+    )
+    assert block["verdict"] == "REQUEST_CHANGES"
+    assert block["blockers"] is False and block["note"] == "no blockers"
+    assert prv.rubric.has_unparsed_severity(block["body"])
+
+
+def test_resolved_chunk_does_not_cancel_another_chunks_request_changes(
+    reads, tmp_path, monkeypatch
+):
+    chunks = [
+        rd.ReviewChunk(context=f"chunk {n}", diff="", paths=(f"{n}.py",))
+        for n in (1, 2)
+    ]
+    monkeypatch.setattr(prv, "_pre_review_chunks", lambda *a: (chunks, (), ""))
+    monkeypatch.setattr(
+        prv, "pre_review_fix", lambda *a: pytest.fail("unparsed lines are not repaired")
+    )
+    answers = [
+        RunOutcome(True, "VERDICT: REQUEST_CHANGES\n- [BLOCKING] x.py:3 — FIXED"),
+        RunOutcome(
+            True, "VERDICT: REQUEST_CHANGES\n1. [BLOCKING] y.py:9 — SQL injection"
+        ),
+    ]
+    block = _flow(reads, tmp_path, lambda c, kind: answers.pop(0), anchors=[SCOPE])
+    assert answers == []
+    assert block["verdict"] == "REQUEST_CHANGES"
+    assert block["blockers"] is False and block["note"] == "no blockers"
+    assert prv.rubric.has_unparsed_severity(block["body"])
 
 
 def test_request_changes_with_only_a_resolved_prior_blocker_approves(

@@ -112,6 +112,8 @@ the person's existing `gh issue create` process in `issues.py`; `cli.py` still
 only parses and dispatches that command, and neither module launches Git.
 Explicit `@me` is preserved for `gh` to resolve; login validation still runs
 before dispatch and removes at most one leading `@`.
+PR #38's per-result resolved-recap classification only transforms reviewer
+text already held in memory; it adds no process or Git launch boundary.
 
 ## Enforced review boundary
 

@@ -332,8 +332,13 @@ def test_turn1_argv_and_guards(fake_claude):
     assert first["argv"][append_at + 1] == "read-only checkout environment paragraph"
     settings_json = first["argv"][first["argv"].index("--settings") + 1]
     assert "review_bash_guard.py" in settings_json
-    flattened = " ".join(arg for call in calls for arg in call["argv"])
-    assert "--fix" not in flattened and "--comment" not in flattened
+    argv = [arg for call in calls for arg in call["argv"]]
+    assert all(
+        arg != flag and not arg.startswith(f"{flag}=")
+        for flag in ("--fix", "--comment")
+        for arg in argv
+    )
+    flattened = " ".join(argv)
     assert "ultra" not in flattened
 
 

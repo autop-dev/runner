@@ -170,11 +170,22 @@ _STATUS_RE = re.compile(
 )
 _NOT_FIXED_RE = re.compile(r"\bNOT\s+FIXED\b")
 # A reviewer can lead with the required FIXED status and then qualify it as a
-# partial fix.  Such a report still describes outstanding work and must remain
-# in finding shape for the repair run and the plane's gate.
+# partial fix. Such a report still describes outstanding work and must remain
+# in finding shape for the repair run and the plane's gate. Match incomplete
+# states rather than ordinary words such as `still` or `partial` in code.
 _WORK_REMAINS_RE = re.compile(
-    r"\b(?:but|however|part(?:ly|ial(?:ly)?)|incomplete(?:ly)?|still|"
-    r"remains?|remaining|continues?|not\s+(?:fully|completely))\b",
+    r"\b(?:except|only|not|without|missing|yet|part(?:ly|ial(?:ly)?)|"
+    r"incomplete(?:ly)?|"
+    r"still\s+(?:open|outstanding|unfixed|broken|unguarded|injectable|"
+    r"vulnerable|failing)|"
+    r"(?:work|issue|bug|path|case|change|fix)\s+(?:still\s+)?remains?|"
+    r"remains?\s+(?:open|outstanding|unfixed|broken|unguarded)|"
+    r"remaining\s+(?:work|issue|bug|path|case|change|fix)|"
+    r"continues?\s+to\s+(?:fail|break|bypass))\b",
+    re.IGNORECASE,
+)
+_NO_WORK_REMAINS_RE = re.compile(
+    r"\bno\s+(?:work|issue|bug|path|case|change|fix)s?\s+remains?\b",
     re.IGNORECASE,
 )
 # A finding's `<file>:<line>` location: everything up to the first `:<line>`
@@ -219,12 +230,18 @@ _SECTION_HEAD_RE = re.compile(r"^=== ", re.MULTILINE)
 # parenthetical after the first dash belongs to the description and stays.
 _LOCATION_LABEL_RE = re.compile(
     r"^((?:(?!\s-\s)[^\u2013\u2014])*?:[^\s\u2013\u2014]*\d`*)"
-    r"\s+\((?:[^()]|\([^()]*\))*\)(?=\s*[\u2013\u2014]|\s+-\s)"
+    r"\s+(?P<label>\((?:[^()]|\([^()]*\))*\))"
+    r"(?=\s*[\u2013\u2014]|\s+-\s)"
 )
 
 
 def _unlabelled(text: str) -> str:
     return _LOCATION_LABEL_RE.sub(r"\1", text, count=1)
+
+
+def _location_label(text: str) -> str:
+    match = _LOCATION_LABEL_RE.match(text)
+    return match.group("label") if match else ""
 
 
 def _location(text: str) -> str | None:
@@ -277,12 +294,17 @@ def _restatement(segment: str) -> str:
     return " ".join(segment.split()).rstrip(".").casefold()
 
 
+def _work_remains(masked: str) -> bool:
+    return bool(_WORK_REMAINS_RE.search(_NO_WORK_REMAINS_RE.sub("", masked)))
+
+
 def is_resolved(text: str, prior=frozenset()) -> bool:
     """Whether a finding's text is an explicit status report FIXED or DECLINE
     ACCEPTED of a `prior` finding (R002): at its location, opening the
     description or following a restatement of that finding's description. Any
     NOT FIXED, a location no prior finding has, or a status after other prose
     keeps it outstanding."""
+    label = _mask(_location_label(text))
     parts = _parts(text)
     if parts is None or _NOT_FIXED_RE.search(text):
         return False
@@ -294,8 +316,11 @@ def is_resolved(text: str, prior=frozenset()) -> bool:
         return False
     for status in _STATUS_RE.finditer(masked):
         head = _restatement(description[: status.start()])
-        tail = description[status.end() :]
-        if (not head or head in restated) and not _WORK_REMAINS_RE.search(tail):
+        tail = masked[status.end() :]
+        qualified = status.group(1).upper() == "FIXED" and (
+            _work_remains(label) or _work_remains(tail)
+        )
+        if (not head or head in restated) and not qualified:
             return True
     return False
 

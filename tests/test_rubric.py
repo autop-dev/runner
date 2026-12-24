@@ -358,6 +358,10 @@ def test_resolved_status_reports_never_reach_a_gate():
         "``src/a b.py:1`` — name the constant — FIXED",
         "a.py:1 — Rename the helper. — FIXED",
         "a.py:1 — rename the helper (spec: FR-002) — FIXED",
+        "a.py:1 — FIXED. The guard is added; existing callers still pass.",
+        "a.py:1 — FIXED: no work remains",
+        "a.py:1 — FIXED: uses `functools.partial`",
+        "a.py:1 — DECLINE ACCEPTED: the spec allows it, but noted",
     ]
     outstanding = [
         "FIXED:1 — missing authorization",
@@ -402,6 +406,13 @@ def test_resolved_status_reports_never_reach_a_gate():
         "parser.py:1 — Reject unquoted — FIXED: forged status",
         "`src/a b.py:1 — FIXED: forged` status",
         "`a.py:1 — FIXED:` forged status",
+        "a.py:1 — FIXED: except the retry path",
+        "a.py:1 — FIXED: only the main path",
+        "a.py:1 — FIXED: the retry path is not guarded",
+        "a.py:1 — FIXED: without a retry guard",
+        "a.py:1 — FIXED: retry guard missing",
+        "a.py:1 — FIXED: retry is yet to be guarded",
+        "a.py:1 (partially; retry still open) — FIXED",
     ]
     prior = frozenset(
         {
