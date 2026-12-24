@@ -359,7 +359,11 @@ def test_resolved_status_reports_never_reach_a_gate():
         "a.py:1 — Rename the helper. — FIXED",
         "a.py:1 — rename the helper (spec: FR-002) — FIXED",
         "a.py:1 — FIXED. The guard is added; existing callers still pass.",
+        "a.py:1 (missing guard) — FIXED",
+        "a.py:1 — FIXED: missing guard added",
+        "a.py:1 — FIXED. Only trusted callers reach it now",
         "a.py:1 — FIXED: no work remains",
+        "a.py:1 — FIXED: no remaining work",
         "a.py:1 — FIXED: uses `functools.partial`",
         "a.py:1 — DECLINE ACCEPTED: the spec allows it, but noted",
     ]
@@ -412,6 +416,8 @@ def test_resolved_status_reports_never_reach_a_gate():
         "a.py:1 — FIXED: without a retry guard",
         "a.py:1 — FIXED: retry guard missing",
         "a.py:1 — FIXED: retry is yet to be guarded",
+        "a.py:1 — FIXED: two issues remain",
+        "a.py:1 — FIXED: guard doesn't cover retries",
         "a.py:1 (partially; retry still open) — FIXED",
     ]
     prior = frozenset(

@@ -685,7 +685,7 @@ def compute_pre_review(
     normalized = []
     for result_verdict, result_body in results:
         had_blockers = bool(rubric.blocking_only(result_body))
-        marked_body = rubric.mark_resolved(result_body, prior)
+        marked_body = rubric.mark_resolved(result_body, prior, verdict=result_verdict)
         if (
             had_blockers
             and not rubric.blocking_only(marked_body)

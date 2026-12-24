@@ -1077,6 +1077,64 @@ def test_a_partly_fixed_prior_blocker_is_repaired(
     assert block["blockers"] is True
 
 
+@pytest.mark.parametrize(
+    "status",
+    [
+        "FIXED. But the query is still unsafe",
+        "FIXED. However the retry path is unguarded",
+        "FIXED: two issues remain",
+        "FIXED: guard doesn't cover retries",
+    ],
+)
+def test_request_changes_keeps_a_fixed_report_with_followup_text(
+    reads, tmp_path, monkeypatch, status
+):
+    seen = []
+    monkeypatch.setattr(
+        prv,
+        "pre_review_fix",
+        lambda _ctx, blockers: (
+            seen.append(blockers) or prv.PreReviewFixOutcome(True, "", pushed_sha=SHA)
+        ),
+    )
+    finding = f"- [BLOCKING] x.py:3 — {status}"
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(
+            True, f"VERDICT: REQUEST_CHANGES\n{finding}"
+        ),
+        anchors=[SCOPE],
+    )
+    assert block["verdict"] == "REQUEST_CHANGES"
+    assert block["blockers"] is True and seen == [finding]
+
+
+@pytest.mark.parametrize(
+    "finding",
+    [
+        "- [BLOCKING] x.py:3 (missing guard) — FIXED",
+        "- [BLOCKING] x.py:3 — FIXED: missing guard added",
+        "- [BLOCKING] x.py:3 — FIXED. Only trusted callers reach it now",
+        "- [BLOCKING] x.py:3 — FIXED: no remaining work",
+    ],
+)
+def test_approve_resolves_a_complete_fixed_report(
+    reads, tmp_path, monkeypatch, finding
+):
+    monkeypatch.setattr(
+        prv, "pre_review_fix", lambda *a: pytest.fail("nothing left to repair")
+    )
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(True, f"VERDICT: APPROVE\n{finding}"),
+        anchors=[SCOPE],
+    )
+    assert block["verdict"] == "APPROVE"
+    assert block["blockers"] is False and block["note"] == "no blockers"
+
+
 def test_unparsed_problem_prevents_resolved_recap_override(
     reads, tmp_path, monkeypatch
 ):
@@ -1131,7 +1189,7 @@ def test_request_changes_with_only_a_resolved_prior_blocker_approves(
         reads,
         tmp_path,
         lambda context, *, kind: RunOutcome(
-            True, f"VERDICT: REQUEST_CHANGES\n{FIXED_REPORT}"
+            True, "VERDICT: REQUEST_CHANGES\n- [BLOCKING] x.py:3 — FIXED"
         ),
         anchors=[SCOPE],
     )
@@ -1152,7 +1210,10 @@ def test_only_the_outstanding_prior_blocker_is_repaired(reads, tmp_path, monkeyp
         reads,
         tmp_path,
         lambda context, *, kind: RunOutcome(
-            True, f"VERDICT: REQUEST_CHANGES\n{FIXED_REPORT}\n{open_}"
+            True,
+            "VERDICT: REQUEST_CHANGES\n"
+            "- [BLOCKING] atc/flows/boardsnap.py:189 — FIXED\n"
+            f"{open_}",
         ),
         anchors=[SCOPE],
     )

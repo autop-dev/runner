@@ -169,24 +169,32 @@ _STATUS_RE = re.compile(
     rf"(?:\*{{1,3}}|_{{1,3}})?(?=\s*(?:\([^()]*\)\s*)?{_STATUS_END})"
 )
 _NOT_FIXED_RE = re.compile(r"\bNOT\s+FIXED\b")
-# A reviewer can lead with the required FIXED status and then qualify it as a
-# partial fix. Such a report still describes outstanding work and must remain
-# in finding shape for the repair run and the plane's gate. Match incomplete
-# states rather than ordinary words such as `still` or `partial` in code.
+# A reviewer can lead with the required FIXED status and then explicitly
+# qualify it as a partial fix. Such a report still describes outstanding work
+# and must remain in finding shape for the repair run and the plane's gate.
 _WORK_REMAINS_RE = re.compile(
-    r"\b(?:except|only|not|without|missing|yet|part(?:ly|ial(?:ly)?)|"
+    r"\b(?:except|without|part(?:ly|ial(?:ly)?)|"
     r"incomplete(?:ly)?|"
     r"still\s+(?:open|outstanding|unfixed|broken|unguarded|injectable|"
     r"vulnerable|failing)|"
-    r"(?:work|issue|bug|path|case|change|fix)\s+(?:still\s+)?remains?|"
+    r"(?:work|issues?|bugs?|paths?|cases?|changes?|fix(?:es)?)\s+"
+    r"(?:still\s+)?remains?|"
     r"remains?\s+(?:open|outstanding|unfixed|broken|unguarded)|"
     r"remaining\s+(?:work|issue|bug|path|case|change|fix)|"
-    r"continues?\s+to\s+(?:fail|break|bypass))\b",
+    r"continues?\s+to\s+(?:fail|break|bypass)|"
+    r"doesn['\u2019]t\s+cover\b|"
+    r"not\s+(?:guarded|fixed|covered|complete)|"
+    r"only\s+(?:the\s+)?(?:main|first|one|some)\b|"
+    r"missing(?:\s*[.;:]|$)|yet\s+to)\b",
     re.IGNORECASE,
 )
 _NO_WORK_REMAINS_RE = re.compile(
-    r"\bno\s+(?:work|issue|bug|path|case|change|fix)s?\s+remains?\b",
+    r"\bno\s+(?:(?:work|issue|bug|path|case|change|fix)s?\s+remains?|"
+    r"remaining\s+(?:work|issue|bug|path|case|change|fix)s?)\b",
     re.IGNORECASE,
+)
+_LABEL_WORK_REMAINS_RE = re.compile(
+    r"\b(?:part(?:ly|ial(?:ly)?)|still\s+open)\b", re.IGNORECASE
 )
 # A finding's `<file>:<line>` location: everything up to the first `:<line>`
 # that the location separator (an em/en dash or ` - `) follows.
@@ -298,7 +306,14 @@ def _work_remains(masked: str) -> bool:
     return bool(_WORK_REMAINS_RE.search(_NO_WORK_REMAINS_RE.sub("", masked)))
 
 
-def is_resolved(text: str, prior=frozenset()) -> bool:
+def _has_status_detail(masked: str) -> bool:
+    """Whether a status has prose beyond punctuation or a spec citation."""
+    detail = masked.strip(" \t\r\n.:;\u2013\u2014-")
+    detail = _SPEC_CITE_RE.sub("", detail).strip(" \t\r\n.:;\u2013\u2014-")
+    return bool(detail)
+
+
+def is_resolved(text: str, prior=frozenset(), *, verdict: str = "APPROVE") -> bool:
     """Whether a finding's text is an explicit status report FIXED or DECLINE
     ACCEPTED of a `prior` finding (R002): at its location, opening the
     description or following a restatement of that finding's description. Any
@@ -318,7 +333,9 @@ def is_resolved(text: str, prior=frozenset()) -> bool:
         head = _restatement(description[: status.start()])
         tail = masked[status.end() :]
         qualified = status.group(1).upper() == "FIXED" and (
-            _work_remains(label) or _work_remains(tail)
+            bool(_LABEL_WORK_REMAINS_RE.search(label))
+            or _work_remains(tail)
+            or (verdict == "REQUEST_CHANGES" and _has_status_detail(tail))
         )
         if (not head or head in restated) and not qualified:
             return True
@@ -335,7 +352,7 @@ def has_gated(md: str, gate: str, prior=frozenset()) -> bool:
     )
 
 
-def mark_resolved(md: str, prior=frozenset()) -> str:
+def mark_resolved(md: str, prior=frozenset(), *, verdict: str = "APPROVE") -> str:
     """Rewrite each unfenced resolved status report of a `prior` finding out of
     finding shape (`- Resolved: [SHOULD] a.py:1 — FIXED`), so a rubric copy
     without `is_resolved` — the plane's verdict poster before it mirrors R002 —
@@ -343,7 +360,7 @@ def mark_resolved(md: str, prior=frozenset()) -> str:
     out = []
     for line, fenced in _lines_with_fence(md):
         m = None if fenced else _FINDING_RE.match(line)
-        if m and is_resolved(m.group("text"), prior):
+        if m and is_resolved(m.group("text"), prior, verdict=verdict):
             line = f"- {RESOLVED_PREFIX} [{m.group('sev').upper()}] {m.group('text')}"
         out.append(line)
     return "\n".join(out)
