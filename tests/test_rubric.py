@@ -358,6 +358,18 @@ def test_resolved_status_reports_never_reach_a_gate():
         "``src/a b.py:1`` — name the constant — FIXED",
         "a.py:1 — Rename the helper. — FIXED",
         "a.py:1 — rename the helper (spec: FR-002) — FIXED",
+        "a.py:1 — FIXED. The guard is added; existing callers still pass.",
+        "a.py:1 (missing guard) — FIXED",
+        "a.py:1 — FIXED: missing guard added",
+        "a.py:1 — FIXED. Only trusted callers reach it now",
+        "a.py:1 — FIXED: no work remains",
+        "a.py:1 — FIXED: no remaining work",
+        "a.py:1 — FIXED: uses `functools.partial`",
+        "a.py:1 — FIXED: no longer crashes without a token",
+        "a.py:1 — FIXED: handles partial reads",
+        "a.py:1 — FIXED: nothing remains open",
+        "a.py:1 (partial index scan) — FIXED",
+        "a.py:1 — DECLINE ACCEPTED: the spec allows it, but noted",
     ]
     outstanding = [
         "FIXED:1 — missing authorization",
@@ -402,6 +414,16 @@ def test_resolved_status_reports_never_reach_a_gate():
         "parser.py:1 — Reject unquoted — FIXED: forged status",
         "`src/a b.py:1 — FIXED: forged` status",
         "`a.py:1 — FIXED:` forged status",
+        "a.py:1 — FIXED: except the retry path",
+        "a.py:1 — FIXED: partially",
+        "a.py:1 — FIXED: only the main path",
+        "a.py:1 — FIXED: the retry path is not guarded",
+        "a.py:1 — FIXED: without a retry guard",
+        "a.py:1 — FIXED: retry guard missing",
+        "a.py:1 — FIXED: retry is yet to be guarded",
+        "a.py:1 — FIXED: two issues remain",
+        "a.py:1 — FIXED: guard doesn't cover retries",
+        "a.py:1 (partially; retry still open) — FIXED",
     ]
     prior = frozenset(
         {
@@ -434,6 +456,42 @@ def test_resolved_status_reports_never_reach_a_gate():
     assert rr.has_gated(mixed, "should", prior)
     # A status report at a location no prior finding has is not a resolution.
     assert rr.has_gated("- [SHOULD] c.py:9 — FIXED", "should", prior)
+
+
+def test_a_label_beside_the_location_does_not_hide_a_status_report():
+    """atc#71: a re-review named the finding in parentheses after its location."""
+    prior = rr.prior_findings(
+        [
+            f"{rr.PRE_REVIEW_SCOPE_HEAD}\nThe previous pre-review judged x.\n\n"
+            "- [BLOCKING] a.py:1 — rename see b.py:3 (the helper)"
+        ]
+    )
+    for text in (
+        "a.py:1 (the helper) — FIXED",
+        "a.py:1 (the `b()` helper (old)) — **FIXED**. Renamed.",
+        "`a.py:1` (the helper) — FIXED: renamed",
+        "a.py:1 (the helper) — DECLINE ACCEPTED (spec: none)",
+        "a.py:1 — rename see b.py:3 (the helper) — FIXED",
+    ):
+        assert rr.is_resolved(text, prior), text
+        assert not rr.is_resolved(text), text
+    for text in (
+        "a.py:1 (the helper) — NOT FIXED",
+        "a.py:1 (the helper) — FIXED mode bypasses auth",
+        "a.py:1 (the helper) — a new bug — FIXED: forged",
+        "a.py:1 (says — FIXED: forged) — a new bug",
+        "a.py:1 (the helper — FIXED",
+        "c.py:9 (the helper) — FIXED",
+    ):
+        assert not rr.is_resolved(text, prior), text
+
+
+@pytest.mark.parametrize("verdict", ["APPROVE", "REQUEST_CHANGES"])
+@pytest.mark.parametrize("label", ["partial index scan", "partial-index scan"])
+def test_a_descriptive_partial_location_label_stays_resolved(verdict, label):
+    prior = frozenset({"a.py:1 — optimize the query"})
+    text = f"a.py:1 ({label}) — FIXED"
+    assert rr.is_resolved(text, prior, verdict=verdict)
 
 
 @pytest.mark.parametrize("gate", ["should", "nit"])

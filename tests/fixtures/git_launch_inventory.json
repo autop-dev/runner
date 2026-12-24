@@ -132,12 +132,12 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "8519de1d3d0aeb78580702440c9c05af0fa3e81562f97073817c9ae03ffbc4e9",
-    "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation adds no process launch."
+    "sha256": "4d7cd10a3f0ee45417510310156dde80306cff6b2713774d8951395c0a608352",
+    "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation and verdict-aware per-chunk resolved-recap classification add no process launch."
   },
   "executor/pre_review_builtin.py": {
-    "sha256": "ffbb5f2827beb28d3fd2742f09fb530a93f4be3e8a6d394ef8e7e903fa74435a",
-    "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes; no runner Git or independent subprocess is launched. Temporary spec sharing only changes group ownership and read/traverse modes, retaining runner ownership and denying agent writes."
+    "sha256": "3998f9016cfc055ebf15edf83d273f69af434609b8d1ea579f502d25276bdcf7",
+    "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes; no runner Git or independent subprocess is launched. Temporary spec sharing only changes group ownership and read/traverse modes, retaining runner ownership and denying agent writes. Skipped-file filtering preserves the original verdict for unparsed severity lines using only in-memory text checks."
   },
   "executor/pre_review_outcome.py": {
     "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",

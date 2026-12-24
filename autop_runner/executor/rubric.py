@@ -169,6 +169,39 @@ _STATUS_RE = re.compile(
     rf"(?:\*{{1,3}}|_{{1,3}})?(?=\s*(?:\([^()]*\)\s*)?{_STATUS_END})"
 )
 _NOT_FIXED_RE = re.compile(r"\bNOT\s+FIXED\b")
+# A reviewer can lead with the required FIXED status and then explicitly
+# qualify it as a partial fix. Such a report still describes outstanding work
+# and must remain in finding shape for the repair run and the plane's gate.
+_WORK_REMAINS_RE = re.compile(
+    r"\b(?:incomplete(?:ly)?|"
+    r"still\s+(?:open|outstanding|unfixed|broken|unguarded|injectable|"
+    r"vulnerable|failing)|"
+    r"(?:work|issues?|bugs?|paths?|cases?|changes?|fix(?:es)?)\s+"
+    r"(?:still\s+)?remains?|"
+    r"remaining\s+(?:work|issue|bug|path|case|change|fix)|"
+    r"continues?\s+to\s+(?:fail|break|bypass)|"
+    r"doesn['\u2019]t\s+cover\b|"
+    r"not\s+(?:guarded|fixed|covered|complete)|"
+    r"only\s+(?:the\s+)?(?:main|first|one|some)\b|"
+    r"missing(?:\s*[.;:]|$)|yet\s+to)\b",
+    re.IGNORECASE,
+)
+_LEADING_WORK_REMAINS_RE = re.compile(
+    r"^\s*[.:;\u2013\u2014-]*\s*(?:except|without|part(?:ly|ial(?:ly)?)|"
+    r"remains?\s+(?:open|outstanding|unfixed|broken|unguarded))\b",
+    re.IGNORECASE,
+)
+_NO_WORK_REMAINS_RE = re.compile(
+    r"\bno\s+(?:(?:work|issue|bug|path|case|change|fix)s?\s+remains?|"
+    r"remaining\s+(?:work|issue|bug|path|case|change|fix)s?)\b",
+    re.IGNORECASE,
+)
+_LABEL_WORK_REMAINS_RE = re.compile(
+    r"(?:\b(?:partial(?:ly)?|partly)(?=\s*(?:(?:fix(?:ed)?|addressed|resolved|"
+    r"done|guarded|covered|handled|implemented)\b|[^\w\s-]))|"
+    r"\bstill\s+open\b)",
+    re.IGNORECASE,
+)
 # A finding's `<file>:<line>` location: everything up to the first `:<line>`
 # that the location separator (an em/en dash or ` - `) follows.
 _LOCATION_RE = re.compile(r"^.*?:[^\s\u2013\u2014]*\d(?=\s*[\u2013\u2014]|\s+-\s)")
@@ -200,24 +233,49 @@ RESOLVED_PREFIX = "Resolved:"
 # previous verdict's findings a scoped re-review reports on. Only a status
 # report at one of their locations is a prior-finding resolution report.
 ROUND_2_HEAD = "=== ROUND 2 — UNRESOLVED FINDINGS FROM PREVIOUS VERDICT ==="
+# The same list for a later pre-review of a draft (atc `review_context.
+# pre_review_scope_block`).
+PRE_REVIEW_SCOPE_HEAD = "=== REVIEW SCOPE — PRE-REVIEW RE-REVIEW ==="
+_PRIOR_HEADS = (ROUND_2_HEAD, PRE_REVIEW_SCOPE_HEAD)
 _SECTION_HEAD_RE = re.compile(r"^=== ", re.MULTILINE)
+# A re-review may name the finding in one parenthetical between the location
+# and the dash (`a.py:1 (the old helper name) — FIXED`, atc#71). It labels the
+# location and is no description, so it is dropped before the text is read; a
+# parenthetical after the first dash belongs to the description and stays.
+_LOCATION_LABEL_RE = re.compile(
+    r"^((?:(?!\s-\s)[^\u2013\u2014])*?:[^\s\u2013\u2014]*\d`*)"
+    r"\s+(?P<label>\((?:[^()]|\([^()]*\))*\))"
+    r"(?=\s*[\u2013\u2014]|\s+-\s)"
+)
+
+
+def _unlabelled(text: str) -> str:
+    return _LOCATION_LABEL_RE.sub(r"\1", text, count=1)
+
+
+def _location_label(text: str) -> str:
+    match = _LOCATION_LABEL_RE.match(text)
+    return match.group("label") if match else ""
 
 
 def _location(text: str) -> str | None:
-    """A finding's `<file>:<line>` location, code-span backticks dropped."""
-    location = _LOCATION_RE.match(text.replace("`", ""))
+    """A finding's `<file>:<line>` location, its label and code-span backticks
+    dropped."""
+    location = _LOCATION_RE.match(_unlabelled(text).replace("`", ""))
     return location.group(0).strip() if location else None
 
 
 def prior_findings(anchors) -> frozenset[str]:
-    """The texts of the prior findings listed in the round-2 anchor among
-    `anchors`; empty for an initial review, so nothing in it is resolved."""
+    """The texts of the prior findings listed in the round-2 or pre-review
+    scope anchor among `anchors`; empty for an initial review, so nothing in it
+    is resolved."""
     out = set()
     for block in anchors or ():
         block = str(block).lstrip()
-        if not block.startswith(ROUND_2_HEAD):
+        head = next((h for h in _PRIOR_HEADS if block.startswith(h)), None)
+        if head is None:
             continue
-        section = _SECTION_HEAD_RE.split(block[len(ROUND_2_HEAD) :], maxsplit=1)[0]
+        section = _SECTION_HEAD_RE.split(block[len(head) :], maxsplit=1)[0]
         out.update(f.text for f in parse_findings(section) if _location(f.text))
     return frozenset(out)
 
@@ -232,6 +290,7 @@ def _mask(text: str) -> str:
 def _parts(text: str) -> tuple[str, str, str] | None:
     """A finding's location and the description after it, as written and
     masked; None when no location leads it."""
+    text = _unlabelled(text)
     location = _location(text)
     code = _CODE_LOCATION_RE.match(text)
     if code and code.group(3) == location:
@@ -249,12 +308,27 @@ def _restatement(segment: str) -> str:
     return " ".join(segment.split()).rstrip(".").casefold()
 
 
-def is_resolved(text: str, prior=frozenset()) -> bool:
+def _work_remains(masked: str) -> bool:
+    masked = _NO_WORK_REMAINS_RE.sub("", masked)
+    return bool(
+        _LEADING_WORK_REMAINS_RE.search(masked) or _WORK_REMAINS_RE.search(masked)
+    )
+
+
+def _has_status_detail(masked: str) -> bool:
+    """Whether a status has prose beyond punctuation or a spec citation."""
+    detail = masked.strip(" \t\r\n.:;\u2013\u2014-")
+    detail = _SPEC_CITE_RE.sub("", detail).strip(" \t\r\n.:;\u2013\u2014-")
+    return bool(detail)
+
+
+def is_resolved(text: str, prior=frozenset(), *, verdict: str = "APPROVE") -> bool:
     """Whether a finding's text is an explicit status report FIXED or DECLINE
     ACCEPTED of a `prior` finding (R002): at its location, opening the
     description or following a restatement of that finding's description. Any
     NOT FIXED, a location no prior finding has, or a status after other prose
     keeps it outstanding."""
+    label = _mask(_location_label(text))
     parts = _parts(text)
     if parts is None or _NOT_FIXED_RE.search(text):
         return False
@@ -266,7 +340,13 @@ def is_resolved(text: str, prior=frozenset()) -> bool:
         return False
     for status in _STATUS_RE.finditer(masked):
         head = _restatement(description[: status.start()])
-        if not head or head in restated:
+        tail = masked[status.end() :]
+        qualified = status.group(1).upper() == "FIXED" and (
+            bool(_LABEL_WORK_REMAINS_RE.search(label))
+            or _work_remains(tail)
+            or (verdict == "REQUEST_CHANGES" and _has_status_detail(tail))
+        )
+        if (not head or head in restated) and not qualified:
             return True
     return False
 
@@ -281,7 +361,7 @@ def has_gated(md: str, gate: str, prior=frozenset()) -> bool:
     )
 
 
-def mark_resolved(md: str, prior=frozenset()) -> str:
+def mark_resolved(md: str, prior=frozenset(), *, verdict: str = "APPROVE") -> str:
     """Rewrite each unfenced resolved status report of a `prior` finding out of
     finding shape (`- Resolved: [SHOULD] a.py:1 — FIXED`), so a rubric copy
     without `is_resolved` — the plane's verdict poster before it mirrors R002 —
@@ -289,7 +369,7 @@ def mark_resolved(md: str, prior=frozenset()) -> str:
     out = []
     for line, fenced in _lines_with_fence(md):
         m = None if fenced else _FINDING_RE.match(line)
-        if m and is_resolved(m.group("text"), prior):
+        if m and is_resolved(m.group("text"), prior, verdict=verdict):
             line = f"- {RESOLVED_PREFIX} [{m.group('sev').upper()}] {m.group('text')}"
         out.append(line)
     return "\n".join(out)
