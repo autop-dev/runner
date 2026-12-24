@@ -19,7 +19,7 @@ command, never for a new runner entry point.
 | `skills.py:_git` | `-C` commands inspect and bind the skills clone (including the status submodule check). Only the initial clone uses hardening without checkout inspection. Production refuses local transports. |
 | `mobile/flutter_sdk.py:ensure` | Fresh official HTTPS clone receives `runner_git_env`. Inspect a reused SDK and the newly cloned SDK before invoking Flutter. Its trusted bootstrap/version subprocess inherits hardening; no arbitrary project command is run here. |
 | `credentials/env.py:_exec_path` | Hardened `git --exec-path` probe; no checkout operation or local config is needed. |
-| `gitenv.py:_optional_config` | The inspection bootstrap: hardened Git lists an explicit config file, includes disabled, NUL output, cwd in the private config directory. It cannot recursively require inspection of the file it is inspecting. Failures refuse. |
+| `gitenv.py:_optional_config` | The inspection bootstrap: hardened Git lists an explicit config file, includes disabled, NUL output, cwd in the private config directory. It cannot recursively require inspection of the file it is inspecting. Failures refuse. The private gitconfig is verified before every launch. If a /tmp cleaner deleted it, it is rewritten in a new private directory with the same `safe.directory` root; one that is present but not private is refused as a runner fault, not a repository one. |
 | `gitenv.py:_refuse_populated_submodules` | `ls-files --stage` receives the already inspected and bound parent environment, before a status command. |
 
 `gitops.sh` callers include address-review, credential preflight/recovery,

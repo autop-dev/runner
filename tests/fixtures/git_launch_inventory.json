@@ -216,7 +216,7 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/runtime.py": {
-    "sha256": "0f96d8439d53aadc25c8cee9ac36bb35c8befef166017bd2c9755944973b41e4",
+    "sha256": "c91737365f80baaf8d38ac1e71aa89bfe21b6d5a909bd360c9a59ab91fe80b22",
     "reason": "Provider/agent execution uses account isolation; Codex native review is an explicitly promptless provider mode and runner checkout inspection still occurs after agent exit."
   },
   "executor/runtime_prep.py": {
@@ -240,7 +240,7 @@
     "reason": "Trusted mise version/installation commands in isolated toolchain configuration; no job-checkout Git launcher."
   },
   "gitenv.py": {
-    "sha256": "aaa1335317bce78cb0db2cb16e945adbec121ca406d5f3b24708a7118b8c16ea",
+    "sha256": "1a6f89664668af797b48d60cc80ad814d679d5abe59d9dd86ce86569c6d4a119",
     "reason": "Runner Git bootstrap: explicit-file no-includes config reader; submodule index read inherits inspected binding."
   },
   "hooks/pre_pr_review_guard.sh": {
