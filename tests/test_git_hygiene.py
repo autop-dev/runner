@@ -931,6 +931,55 @@ def test_global_config_refuses_changed_permissions_or_symlinks(
         gitenv.write_runner_gitconfig()
 
 
+@pytest.mark.parametrize("target", ["file", "directory"])
+def test_deleted_global_config_is_rewritten_with_the_same_trust(tmp_path, target):
+    # macOS tmp_cleaner removes the file first and the empty directory days later.
+    repos = tmp_path / "repos"
+    repos.mkdir()
+    repo = _repo(repos)
+    path = gitenv.write_runner_gitconfig(repos)
+    try:
+        content = path.read_text()
+        path.unlink()
+        if target == "directory":
+            path.parent.rmdir()
+        assert gitenv.unsafe_local_config(repo) is None
+        rewritten = pathlib.Path(gitenv.runner_git_env()["GIT_CONFIG_GLOBAL"])
+        assert rewritten != path
+        assert rewritten.read_text() == content
+        assert str(repos.resolve()) in content
+        assert rewritten.stat().st_mode & 0o777 == 0o600
+        assert rewritten.parent.stat().st_mode & 0o777 == 0o700
+    finally:
+        gitenv.write_runner_gitconfig()
+
+
+@pytest.mark.parametrize("failure", ["tampered", "unwritable"])
+def test_unusable_global_config_does_not_blame_the_repository(
+    tmp_path, monkeypatch, failure
+):
+    repo = _repo(tmp_path)
+    path = gitenv.write_runner_gitconfig()
+    try:
+        with monkeypatch.context() as patch:
+            if failure == "tampered":
+                path.chmod(0o666)
+            else:
+                path.unlink()
+
+                def full(*args, **kwargs):
+                    raise OSError("No space left on device")
+
+                patch.setattr(gitenv, "_write_config", full)
+            with pytest.raises(gitenv.UnsafeRepositoryConfig) as error:
+                gitenv.refuse_unsafe_local_config(repo)
+        assert error.value.key == gitenv.RUNNER_CONFIG_FAILED
+        assert "restart the runner" in str(error.value)
+        assert "unsafe repository" not in str(error.value)
+    finally:
+        gitenv.write_runner_gitconfig()
+
+
 def test_safe_directory_covers_mounted_clones_and_worktrees_only(tmp_path):
     # Git's ownership test switch exercises safe.directory without chown/root.
     repos = tmp_path / 'repos # "mounted"'

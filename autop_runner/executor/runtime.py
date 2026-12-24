@@ -369,7 +369,7 @@ def run_agent(
         if key is not None:
             return RunOutcome(
                 False,
-                f"unsafe repository configuration: {key}",
+                gitenv.refusal(key),
                 subtype="unsafe_repository_configuration",
             )
         return with_autop_blockers(outcome, tool_output_dir)
@@ -695,7 +695,7 @@ def run_agent(
         return complete(
             RunOutcome(
                 False,
-                f"unsafe repository configuration: {unsafe_key}",
+                gitenv.refusal(unsafe_key),
                 subtype="unsafe_repository_configuration",
             )
         )

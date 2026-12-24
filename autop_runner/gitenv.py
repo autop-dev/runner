@@ -21,6 +21,7 @@ environment every flow runs with (`credentials.env.job_env`).
 
 from __future__ import annotations
 
+import logging
 import os
 import pathlib
 import re
@@ -32,9 +33,12 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
+log = logging.getLogger("autop.runner")
+
 RUNNER_CREDENTIAL_KEYS = frozenset({"AUTOP_RUNNER_TOKEN", "AUTOP_ENROLL_TOKEN"})
 RUNNER_GITCONFIG: pathlib.Path | None = None
 _config_dir: tempfile.TemporaryDirectory | None = None
+_config_repos_dir: pathlib.Path | None = None
 _config_lock = threading.RLock()
 HARDENING = (
     ("core.fsmonitor", "false"),
@@ -168,6 +172,7 @@ _LOCAL_SUBSECTION_KEYS = {
     "submodule": frozenset(["url", "active", "fetchrecursesubmodules", "ignore"]),
 }
 INSPECTION_FAILED = "inspection failed"
+RUNNER_CONFIG_FAILED = "runner git configuration"
 GIT_LOCATION_KEYS = frozenset(
     {
         "GIT_DIR",
@@ -198,6 +203,10 @@ def scrub(env: Mapping[str, str]) -> dict[str, str]:
     return out
 
 
+class RunnerGitConfigError(ValueError):
+    """The runner's own git configuration is unusable; no repository is at fault."""
+
+
 def _private_config(path: pathlib.Path) -> None:
     for item, mode in ((path.parent, 0o700), (path, 0o600)):
         info = item.lstat()
@@ -207,12 +216,12 @@ def _private_config(path: pathlib.Path) -> None:
             or stat.S_IMODE(info.st_mode) != mode
             or not expected_type(info.st_mode)
         ):
-            raise ValueError("runner git configuration is not private")
+            raise RunnerGitConfigError("runner git configuration is not private")
 
 
 def write_runner_gitconfig(repos_dir: pathlib.Path | None = None) -> pathlib.Path:
     """Use private ephemeral storage, never bind-mounted state or TMPDIR."""
-    global RUNNER_GITCONFIG, _config_dir
+    global RUNNER_GITCONFIG, _config_dir, _config_repos_dir
     with _config_lock:
         # /tmp is container-local even on Docker Desktop. Resolve macOS's
         # /tmp symlink, then verify every ancestor is controlled by root.
@@ -222,14 +231,42 @@ def write_runner_gitconfig(repos_dir: pathlib.Path | None = None) -> pathlib.Pat
             if info.st_uid != 0 or (
                 info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX
             ):
-                raise ValueError("runner git configuration needs a trusted /tmp")
+                raise RunnerGitConfigError(
+                    "runner git configuration needs a trusted /tmp"
+                )
         private = tempfile.TemporaryDirectory(prefix="autop-git-", dir=root)
         path = pathlib.Path(private.name) / "runner.gitconfig"
         _write_config(path, repos_dir)
         _private_config(path)
         _config_dir = private
         RUNNER_GITCONFIG = path
+        _config_repos_dir = repos_dir
         return path
+
+
+def _current_gitconfig() -> pathlib.Path:
+    """The verified runner gitconfig, rewritten when something deleted it.
+
+    macOS deletes /tmp files untouched for about three days (tmp_cleaner), and
+    systemd-tmpfiles can age them out on Linux, while a runner stays up for weeks.
+    Only absence is repaired, in a new private directory with the same trusted
+    checkout root. A present file with the wrong owner, mode or type was
+    tampered with and is still refused.
+    """
+    with _config_lock:
+        if RUNNER_GITCONFIG is None:
+            return write_runner_gitconfig()
+        try:
+            _private_config(RUNNER_GITCONFIG)
+            return RUNNER_GITCONFIG
+        except FileNotFoundError:
+            log.warning("runner git configuration was deleted; writing a new one")
+        try:
+            return write_runner_gitconfig(_config_repos_dir)
+        except OSError as exc:
+            raise RunnerGitConfigError(
+                "runner git configuration cannot be written"
+            ) from exc
 
 
 def _write_config(path: pathlib.Path, repos_dir: pathlib.Path | None) -> None:
@@ -285,12 +322,7 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     # Replace inherited policy too. Git enforces this after URL rewriting and
     # for explicit command destinations, before launching a transport helper.
     env["GIT_ALLOW_PROTOCOL"] = "https:ssh"
-    with _config_lock:
-        if RUNNER_GITCONFIG is None:
-            write_runner_gitconfig()
-        assert RUNNER_GITCONFIG is not None
-        _private_config(RUNNER_GITCONFIG)
-        env["GIT_CONFIG_GLOBAL"] = str(RUNNER_GITCONFIG)
+    env["GIT_CONFIG_GLOBAL"] = str(_current_gitconfig())
     config = [(k, v) for k, v in existing if k is not None and v is not None]
     config.extend(HARDENING)
     env["GIT_CONFIG_COUNT"] = str(len(config))
@@ -441,6 +473,8 @@ def _inspect_repository(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]
                 if _unsafe(key, value):
                     raise UnsafeRepositoryConfig(key)
         _validate_git_dir(common_dir, git_dir)
+    except RunnerGitConfigError:
+        raise UnsafeRepositoryConfig(RUNNER_CONFIG_FAILED) from None
     except (OSError, UnicodeError, ValueError, subprocess.SubprocessError):
         raise UnsafeRepositoryConfig(INSPECTION_FAILED) from None
     return common_dir, git_dir
@@ -455,10 +489,20 @@ def unsafe_local_config(path: pathlib.Path) -> str | None:
     return None
 
 
+def refusal(key: str) -> str:
+    """The operator-facing reason for an `unsafe_local_config` result."""
+    if key == RUNNER_CONFIG_FAILED:
+        return (
+            "runner git configuration is unusable; restart the runner "
+            "(the repository was not inspected)"
+        )
+    return f"unsafe repository configuration: {key}"
+
+
 class UnsafeRepositoryConfig(RuntimeError):
     def __init__(self, key: str):
         self.key = key
-        super().__init__(f"unsafe repository configuration: {key}")
+        super().__init__(refusal(key))
 
 
 def refuse_unsafe_local_config(path: pathlib.Path) -> None:
