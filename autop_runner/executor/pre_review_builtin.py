@@ -134,8 +134,9 @@ def _drop_skipped_findings(
             dropped = True
             continue
         kept.append(line)
-    if dropped:
+    if dropped and not rubric.has_unparsed_severity("\n".join(kept)):
         # Excluded blockers cannot keep a fully covered review in draft.
+        # Unparsed severity lines keep the reviewer's original verdict.
         # compute_pre_review still rejects truncated verdict context.
         original_verdict, _body = rd.parse_verdict(text, strict=True)
         outstanding = rubric.mark_resolved(

@@ -515,6 +515,54 @@ def test_a_skipped_blocker_beside_a_fixed_report_approves():
     assert kept.startswith("VERDICT: APPROVE\n") and "FIXED" in kept
 
 
+def test_a_skipped_blocker_and_fixed_report_preserve_unparsed_severity_verdict(
+    monkeypatch, tmp_path, settle_pre_review
+):
+    packet = {
+        **PACKET,
+        "anchors": [
+            f"{built.rubric.PRE_REVIEW_SCOPE_HEAD}\n- [BLOCKING] x.py:3 — old bug"
+        ],
+    }
+    unparsed = "1. [BLOCKING] y.py:9 — SQL injection"
+    responses = iter(
+        [
+            RunOutcome(True, "important: inspect app.py", session_id="session-13"),
+            RunOutcome(
+                True,
+                "VERDICT: REQUEST_CHANGES\n"
+                "- [BLOCKING] generated/a.py:1 — generated bug\n"
+                "- [BLOCKING] x.py:3 — FIXED\n" + unparsed,
+            ),
+        ]
+    )
+    monkeypatch.setattr(built, "run_agent", lambda *args, **kwargs: next(responses))
+    result = built.run_builtin(
+        FlowRoute.from_wire(ROUTE),
+        RuntimeSettings(state_dir=tmp_path / "state"),
+        tmp_path,
+        packet,
+        env={},
+        sink=None,
+        evidence_key="job-13",
+        cancel=threading.Event(),
+        environment="read-only checkout environment paragraph",
+        append="",
+        review_context=DRAFT_CONTEXT,
+    )
+
+    assert result.run is not None
+    assert result.run.result.startswith("VERDICT: REQUEST_CHANGES\n")
+    assert "generated bug" not in result.run.result
+    assert unparsed in result.run.result
+    block = settle_pre_review(result, packet)
+    assert block["result"] == "verdict"
+    assert block["verdict"] == "REQUEST_CHANGES"
+    assert block["blockers"] is False
+    assert unparsed in block["body"]
+    assert "- Resolved: [BLOCKING] x.py:3 — FIXED" in block["body"]
+
+
 def test_a_skipped_blocker_does_not_hide_an_unsafe_fixed_report(
     fake_claude, settle_pre_review, monkeypatch
 ):
