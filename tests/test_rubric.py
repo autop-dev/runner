@@ -486,6 +486,13 @@ def test_a_label_beside_the_location_does_not_hide_a_status_report():
         assert not rr.is_resolved(text, prior), text
 
 
+@pytest.mark.parametrize("verdict", ["APPROVE", "REQUEST_CHANGES"])
+def test_a_descriptive_partial_location_label_stays_resolved(verdict):
+    prior = frozenset({"a.py:1 — optimize the query"})
+    text = "a.py:1 (partial index scan) — FIXED"
+    assert rr.is_resolved(text, prior, verdict=verdict)
+
+
 @pytest.mark.parametrize("gate", ["should", "nit"])
 def test_a_backticked_location_with_spaces_is_resolved(gate):
     """R002: a status report whose backticked location holds a space resolves

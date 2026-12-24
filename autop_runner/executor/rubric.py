@@ -197,7 +197,8 @@ _NO_WORK_REMAINS_RE = re.compile(
     re.IGNORECASE,
 )
 _LABEL_WORK_REMAINS_RE = re.compile(
-    r"^\(\s*(?:(?:partly|partially)\s*(?:[;,.]|$)|still\s+open\b)",
+    r"(?:\b(?:partial(?:ly)?|partly)(?=\s*(?:fixed\b|[^\w\s]))|"
+    r"\bstill\s+open\b)",
     re.IGNORECASE,
 )
 # A finding's `<file>:<line>` location: everything up to the first `:<line>`

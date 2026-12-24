@@ -1077,6 +1077,32 @@ def test_a_partly_fixed_prior_blocker_is_repaired(
     assert block["blockers"] is True
 
 
+@pytest.mark.parametrize("verdict", ["APPROVE", "REQUEST_CHANGES"])
+@pytest.mark.parametrize(
+    "label", ["(partially)", "(partial)", "(partly fixed)", "(retry still open)"]
+)
+def test_a_partial_location_label_keeps_a_prior_blocker_open(
+    reads, tmp_path, monkeypatch, verdict, label
+):
+    seen = []
+    monkeypatch.setattr(
+        prv,
+        "pre_review_fix",
+        lambda _ctx, blockers: (
+            seen.append(blockers) or prv.PreReviewFixOutcome(True, "", pushed_sha=SHA)
+        ),
+    )
+    finding = f"- [BLOCKING] x.py:3 {label} — FIXED"
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(True, f"VERDICT: {verdict}\n{finding}"),
+        anchors=[SCOPE],
+    )
+    assert seen == [finding]
+    assert block["blockers"] is True
+
+
 @pytest.mark.parametrize(
     "status",
     [
