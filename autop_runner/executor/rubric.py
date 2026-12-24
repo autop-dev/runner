@@ -200,24 +200,43 @@ RESOLVED_PREFIX = "Resolved:"
 # previous verdict's findings a scoped re-review reports on. Only a status
 # report at one of their locations is a prior-finding resolution report.
 ROUND_2_HEAD = "=== ROUND 2 — UNRESOLVED FINDINGS FROM PREVIOUS VERDICT ==="
+# The same list for a later pre-review of a draft (atc `review_context.
+# pre_review_scope_block`).
+PRE_REVIEW_SCOPE_HEAD = "=== REVIEW SCOPE — PRE-REVIEW RE-REVIEW ==="
+_PRIOR_HEADS = (ROUND_2_HEAD, PRE_REVIEW_SCOPE_HEAD)
 _SECTION_HEAD_RE = re.compile(r"^=== ", re.MULTILINE)
+# A re-review may name the finding in one parenthetical between the location
+# and the dash (`a.py:1 (the old helper name) — FIXED`, atc#71). It labels the
+# location and is no description, so it is dropped before the text is read; a
+# parenthetical after the first dash belongs to the description and stays.
+_LOCATION_LABEL_RE = re.compile(
+    r"^((?:(?!\s-\s)[^\u2013\u2014])*?:[^\s\u2013\u2014]*\d`*)"
+    r"\s+\((?:[^()]|\([^()]*\))*\)(?=\s*[\u2013\u2014]|\s+-\s)"
+)
+
+
+def _unlabelled(text: str) -> str:
+    return _LOCATION_LABEL_RE.sub(r"\1", text, count=1)
 
 
 def _location(text: str) -> str | None:
-    """A finding's `<file>:<line>` location, code-span backticks dropped."""
-    location = _LOCATION_RE.match(text.replace("`", ""))
+    """A finding's `<file>:<line>` location, its label and code-span backticks
+    dropped."""
+    location = _LOCATION_RE.match(_unlabelled(text).replace("`", ""))
     return location.group(0).strip() if location else None
 
 
 def prior_findings(anchors) -> frozenset[str]:
-    """The texts of the prior findings listed in the round-2 anchor among
-    `anchors`; empty for an initial review, so nothing in it is resolved."""
+    """The texts of the prior findings listed in the round-2 or pre-review
+    scope anchor among `anchors`; empty for an initial review, so nothing in it
+    is resolved."""
     out = set()
     for block in anchors or ():
         block = str(block).lstrip()
-        if not block.startswith(ROUND_2_HEAD):
+        head = next((h for h in _PRIOR_HEADS if block.startswith(h)), None)
+        if head is None:
             continue
-        section = _SECTION_HEAD_RE.split(block[len(ROUND_2_HEAD) :], maxsplit=1)[0]
+        section = _SECTION_HEAD_RE.split(block[len(head) :], maxsplit=1)[0]
         out.update(f.text for f in parse_findings(section) if _location(f.text))
     return frozenset(out)
 
@@ -232,6 +251,7 @@ def _mask(text: str) -> str:
 def _parts(text: str) -> tuple[str, str, str] | None:
     """A finding's location and the description after it, as written and
     masked; None when no location leads it."""
+    text = _unlabelled(text)
     location = _location(text)
     code = _CODE_LOCATION_RE.match(text)
     if code and code.group(3) == location:

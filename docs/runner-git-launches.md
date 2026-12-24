@@ -49,6 +49,11 @@ and optional PR-base fetches under the clone's repository lock through
 
 ## Other subprocess and shell surfaces
 
+The pre-review's handling of resolved prior findings (atc#71) only reads and
+rewrites verdict text: a re-review's `FIXED` or `DECLINE ACCEPTED` report of a
+prior finding no longer starts a repair run. It adds no process launch, Git
+operation, environment change or provider boundary.
+
 Issue #22's final-review blast-radius instructions and result record handling
 only compose and inspect review text. They add no process launch, Git operation,
 environment change or provider boundary; existing review execution continues to

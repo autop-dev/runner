@@ -690,6 +690,11 @@ def compute_pre_review(
         )
     if truncated:
         verdict = "REQUEST_CHANGES"
+    # A re-review reports each prior finding in finding shape with its status.
+    # A FIXED report is no blocker: repairing it changes nothing, so the run
+    # ended `fix_failed` and an approved draft was held (atc#71). The rewritten
+    # body also keeps the plane's own `blocking_only` from reading it as one.
+    body = rubric.mark_resolved(body, rubric.prior_findings(packet.get("anchors")))
     blockers = rubric.blocking_only(body)
     out: dict[str, Any] = {
         **base,

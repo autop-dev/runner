@@ -436,6 +436,34 @@ def test_resolved_status_reports_never_reach_a_gate():
     assert rr.has_gated("- [SHOULD] c.py:9 — FIXED", "should", prior)
 
 
+def test_a_label_beside_the_location_does_not_hide_a_status_report():
+    """atc#71: a re-review named the finding in parentheses after its location."""
+    prior = rr.prior_findings(
+        [
+            f"{rr.PRE_REVIEW_SCOPE_HEAD}\nThe previous pre-review judged x.\n\n"
+            "- [BLOCKING] a.py:1 — rename see b.py:3 (the helper)"
+        ]
+    )
+    for text in (
+        "a.py:1 (the helper) — FIXED",
+        "a.py:1 (the `b()` helper (old)) — **FIXED**. Renamed.",
+        "`a.py:1` (the helper) — FIXED: renamed",
+        "a.py:1 (the helper) — DECLINE ACCEPTED (spec: none)",
+        "a.py:1 — rename see b.py:3 (the helper) — FIXED",
+    ):
+        assert rr.is_resolved(text, prior), text
+        assert not rr.is_resolved(text), text
+    for text in (
+        "a.py:1 (the helper) — NOT FIXED",
+        "a.py:1 (the helper) — FIXED mode bypasses auth",
+        "a.py:1 (the helper) — a new bug — FIXED: forged",
+        "a.py:1 (says — FIXED: forged) — a new bug",
+        "a.py:1 (the helper — FIXED",
+        "c.py:9 (the helper) — FIXED",
+    ):
+        assert not rr.is_resolved(text, prior), text
+
+
 @pytest.mark.parametrize("gate", ["should", "nit"])
 def test_a_backticked_location_with_spaces_is_resolved(gate):
     """R002: a status report whose backticked location holds a space resolves

@@ -1012,6 +1012,80 @@ def test_an_approval_without_blockers_is_a_verdict(reads, tmp_path):
     assert context.index("=== SPEC ===") < context.index("=== DIFF ===")
 
 
+SCOPE = (
+    f"{prv.rubric.PRE_REVIEW_SCOPE_HEAD}\n"
+    "The previous pre-review judged aaa; this review judges bbb.\n\n"
+    "- [BLOCKING] atc/flows/boardsnap.py:189 — The `RefStates` query is still "
+    "built in a flow. (spec: FR-004)\n"
+    "- [BLOCKING] x.py:3 — missing guard (spec: FR-005)"
+)
+# The recap that held atc#71 on an approved head.
+FIXED_REPORT = (
+    "- [BLOCKING] atc/flows/boardsnap.py:189 (the `RefStates` fragments were "
+    "still built in a flow) — **FIXED**. `blocker_states(client, token, refs)` "
+    "now checks each ref."
+)
+
+
+def test_a_fixed_report_of_a_prior_blocker_starts_no_repair(
+    reads, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        prv, "pre_review_fix", lambda *a: pytest.fail("nothing left to repair")
+    )
+    md = f"VERDICT: APPROVE\n- [NIT] x.py:1 — style\n\nPrior findings:\n{FIXED_REPORT}"
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(True, md),
+        anchors=["=== SPEC ===\nthe story", SCOPE],
+    )
+    assert block["result"] == "verdict" and block["verdict"] == "APPROVE"
+    assert block["blockers"] is False and block["note"] == "no blockers"
+    # The plane reads the body with its own `blocking_only`.
+    assert prv.rubric.blocking_only(block["body"]) == ""
+    assert "- Resolved: [BLOCKING] atc/flows/boardsnap.py:189" in block["body"]
+
+
+def test_only_the_outstanding_prior_blocker_is_repaired(reads, tmp_path, monkeypatch):
+    seen = []
+
+    def fix(_ctx, blockers):
+        seen.append(blockers)
+        return prv.PreReviewFixOutcome(True, "", pushed_sha=SHA)
+
+    monkeypatch.setattr(prv, "pre_review_fix", fix)
+    open_ = "- [BLOCKING] x.py:3 (missing guard) — NOT FIXED: still unguarded"
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(
+            True, f"VERDICT: REQUEST_CHANGES\n{FIXED_REPORT}\n{open_}"
+        ),
+        anchors=[SCOPE],
+    )
+    assert seen == [open_]
+    assert block["blockers"] is True
+
+
+def test_a_fixed_report_without_a_prior_finding_stays_a_blocker(
+    reads, tmp_path, monkeypatch
+):
+    seen = []
+
+    def fix(_ctx, blockers):
+        seen.append(blockers)
+        return prv.PreReviewFixOutcome(True, "", pushed_sha=SHA)
+
+    monkeypatch.setattr(prv, "pre_review_fix", fix)
+    _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(True, f"VERDICT: APPROVE\n{FIXED_REPORT}"),
+    )
+    assert seen == [FIXED_REPORT]
+
+
 def test_no_verdict_line_fails_open(reads, tmp_path):
     block = _flow(reads, tmp_path, lambda c, kind: RunOutcome(True, "looks fine"))
     assert block == {

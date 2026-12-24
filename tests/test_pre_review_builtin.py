@@ -498,6 +498,18 @@ def test_skip_files_preserves_remaining_blockers(fake_claude):
     assert result.run.result.startswith("VERDICT: REQUEST_CHANGES\n")
 
 
+def test_a_skipped_blocker_beside_a_fixed_report_approves():
+    prior = frozenset({"app.py:1 — old bug"})
+    kept = built._drop_skipped_findings(
+        "VERDICT: REQUEST_CHANGES\n"
+        "- [BLOCKING] generated/api.py:1 — generated bug\n"
+        "- [BLOCKING] app.py:1 (old bug) — FIXED",
+        ("generated/*",),
+        prior,
+    )
+    assert kept.startswith("VERDICT: APPROVE\n") and "FIXED" in kept
+
+
 def test_scoped_round_reports_prior_findings(fake_claude):
     result, calls = fake_claude(
         [

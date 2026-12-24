@@ -132,11 +132,11 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "8519de1d3d0aeb78580702440c9c05af0fa3e81562f97073817c9ae03ffbc4e9",
+    "sha256": "c0817df34959db1bcb97406c886012c0021a595d5e43be1fea18b7a58fed0e4e",
     "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation adds no process launch."
   },
   "executor/pre_review_builtin.py": {
-    "sha256": "ffbb5f2827beb28d3fd2742f09fb530a93f4be3e8a6d394ef8e7e903fa74435a",
+    "sha256": "32fb67fbad29a48caaa217305f594bd991325b7701d568b76b3a8e17867e80aa",
     "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes; no runner Git or independent subprocess is launched. Temporary spec sharing only changes group ownership and read/traverse modes, retaining runner ownership and denying agent writes."
   },
   "executor/pre_review_outcome.py": {
