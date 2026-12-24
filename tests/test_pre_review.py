@@ -1079,7 +1079,18 @@ def test_a_partly_fixed_prior_blocker_is_repaired(
 
 @pytest.mark.parametrize("verdict", ["APPROVE", "REQUEST_CHANGES"])
 @pytest.mark.parametrize(
-    "label", ["(partially)", "(partial)", "(partly fixed)", "(retry still open)"]
+    "label",
+    [
+        "(partially)",
+        "(partial)",
+        "(partly fixed)",
+        "(retry still open)",
+        "(partially addressed)",
+        "(partially resolved)",
+        "(partial fix)",
+        "(partly done)",
+        "(only partially guarded)",
+    ],
 )
 def test_a_partial_location_label_keeps_a_prior_blocker_open(
     reads, tmp_path, monkeypatch, verdict, label

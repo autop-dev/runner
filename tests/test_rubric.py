@@ -487,9 +487,10 @@ def test_a_label_beside_the_location_does_not_hide_a_status_report():
 
 
 @pytest.mark.parametrize("verdict", ["APPROVE", "REQUEST_CHANGES"])
-def test_a_descriptive_partial_location_label_stays_resolved(verdict):
+@pytest.mark.parametrize("label", ["partial index scan", "partial-index scan"])
+def test_a_descriptive_partial_location_label_stays_resolved(verdict, label):
     prior = frozenset({"a.py:1 — optimize the query"})
-    text = "a.py:1 (partial index scan) — FIXED"
+    text = f"a.py:1 ({label}) — FIXED"
     assert rr.is_resolved(text, prior, verdict=verdict)
 
 

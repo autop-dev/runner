@@ -197,7 +197,8 @@ _NO_WORK_REMAINS_RE = re.compile(
     re.IGNORECASE,
 )
 _LABEL_WORK_REMAINS_RE = re.compile(
-    r"(?:\b(?:partial(?:ly)?|partly)(?=\s*(?:fixed\b|[^\w\s]))|"
+    r"(?:\b(?:partial(?:ly)?|partly)(?=\s*(?:(?:fix(?:ed)?|addressed|resolved|"
+    r"done|guarded|covered|handled|implemented)\b|[^\w\s-]))|"
     r"\bstill\s+open\b)",
     re.IGNORECASE,
 )
