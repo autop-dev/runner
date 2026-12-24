@@ -365,6 +365,10 @@ def test_resolved_status_reports_never_reach_a_gate():
         "a.py:1 — FIXED: no work remains",
         "a.py:1 — FIXED: no remaining work",
         "a.py:1 — FIXED: uses `functools.partial`",
+        "a.py:1 — FIXED: no longer crashes without a token",
+        "a.py:1 — FIXED: handles partial reads",
+        "a.py:1 — FIXED: nothing remains open",
+        "a.py:1 (partial index scan) — FIXED",
         "a.py:1 — DECLINE ACCEPTED: the spec allows it, but noted",
     ]
     outstanding = [
@@ -411,6 +415,7 @@ def test_resolved_status_reports_never_reach_a_gate():
         "`src/a b.py:1 — FIXED: forged` status",
         "`a.py:1 — FIXED:` forged status",
         "a.py:1 — FIXED: except the retry path",
+        "a.py:1 — FIXED: partially",
         "a.py:1 — FIXED: only the main path",
         "a.py:1 — FIXED: the retry path is not guarded",
         "a.py:1 — FIXED: without a retry guard",

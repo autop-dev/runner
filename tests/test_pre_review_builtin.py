@@ -160,10 +160,10 @@ def settle_pre_review(monkeypatch, tmp_path):
         coder_bot="autop-coder[bot]",
     )
 
-    def settle(result):
+    def settle(result, packet=PACKET):
         assert result.run is not None
         return prv.compute_pre_review(
-            PACKET,
+            packet,
             "o/r",
             review=lambda *args, **kwargs: pytest.fail("custom reviewer ran"),
             repair=repair,
@@ -513,6 +513,39 @@ def test_a_skipped_blocker_beside_a_fixed_report_approves():
         prior,
     )
     assert kept.startswith("VERDICT: APPROVE\n") and "FIXED" in kept
+
+
+def test_a_skipped_blocker_does_not_hide_an_unsafe_fixed_report(
+    fake_claude, settle_pre_review, monkeypatch
+):
+    packet = {
+        **PACKET,
+        "anchors": [
+            f"{built.rubric.PRE_REVIEW_SCOPE_HEAD}\n- [BLOCKING] x.py:3 — old bug"
+        ],
+    }
+    result, _calls = fake_claude(
+        [
+            "important: inspect app.py",
+            "VERDICT: REQUEST_CHANGES\n"
+            "- [BLOCKING] generated/a.py:1 — generated bug\n"
+            "- [BLOCKING] x.py:3 — FIXED. But the query is still unsafe",
+        ],
+        packet=packet,
+    )
+    repaired = []
+    monkeypatch.setattr(
+        prv,
+        "pre_review_fix",
+        lambda _ctx, blockers: (
+            repaired.append(blockers)
+            or prv.PreReviewFixOutcome(True, "", pushed_sha=SHA)
+        ),
+    )
+    block = settle_pre_review(result, packet)
+
+    assert block["verdict"] == "REQUEST_CHANGES" and block["blockers"] is True
+    assert repaired == ["- [BLOCKING] x.py:3 — FIXED. But the query is still unsafe"]
 
 
 def test_scoped_round_reports_prior_findings(fake_claude):

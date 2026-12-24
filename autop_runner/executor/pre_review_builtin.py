@@ -137,7 +137,10 @@ def _drop_skipped_findings(
     if dropped:
         # Excluded blockers cannot keep a fully covered review in draft.
         # compute_pre_review still rejects truncated verdict context.
-        outstanding = rubric.mark_resolved("\n".join(kept), prior)
+        original_verdict, _body = rd.parse_verdict(text, strict=True)
+        outstanding = rubric.mark_resolved(
+            "\n".join(kept), prior, verdict=original_verdict
+        )
         verdict = "REQUEST_CHANGES" if rubric.has_blocking(outstanding) else "APPROVE"
         kept[0] = f"VERDICT: {verdict}"
     return "\n".join(kept)

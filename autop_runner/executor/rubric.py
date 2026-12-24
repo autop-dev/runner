@@ -173,13 +173,11 @@ _NOT_FIXED_RE = re.compile(r"\bNOT\s+FIXED\b")
 # qualify it as a partial fix. Such a report still describes outstanding work
 # and must remain in finding shape for the repair run and the plane's gate.
 _WORK_REMAINS_RE = re.compile(
-    r"\b(?:except|without|part(?:ly|ial(?:ly)?)|"
-    r"incomplete(?:ly)?|"
+    r"\b(?:incomplete(?:ly)?|"
     r"still\s+(?:open|outstanding|unfixed|broken|unguarded|injectable|"
     r"vulnerable|failing)|"
     r"(?:work|issues?|bugs?|paths?|cases?|changes?|fix(?:es)?)\s+"
     r"(?:still\s+)?remains?|"
-    r"remains?\s+(?:open|outstanding|unfixed|broken|unguarded)|"
     r"remaining\s+(?:work|issue|bug|path|case|change|fix)|"
     r"continues?\s+to\s+(?:fail|break|bypass)|"
     r"doesn['\u2019]t\s+cover\b|"
@@ -188,13 +186,19 @@ _WORK_REMAINS_RE = re.compile(
     r"missing(?:\s*[.;:]|$)|yet\s+to)\b",
     re.IGNORECASE,
 )
+_LEADING_WORK_REMAINS_RE = re.compile(
+    r"^\s*[.:;\u2013\u2014-]*\s*(?:except|without|part(?:ly|ial(?:ly)?)|"
+    r"remains?\s+(?:open|outstanding|unfixed|broken|unguarded))\b",
+    re.IGNORECASE,
+)
 _NO_WORK_REMAINS_RE = re.compile(
     r"\bno\s+(?:(?:work|issue|bug|path|case|change|fix)s?\s+remains?|"
     r"remaining\s+(?:work|issue|bug|path|case|change|fix)s?)\b",
     re.IGNORECASE,
 )
 _LABEL_WORK_REMAINS_RE = re.compile(
-    r"\b(?:part(?:ly|ial(?:ly)?)|still\s+open)\b", re.IGNORECASE
+    r"^\(\s*(?:(?:partly|partially)\s*(?:[;,.]|$)|still\s+open\b)",
+    re.IGNORECASE,
 )
 # A finding's `<file>:<line>` location: everything up to the first `:<line>`
 # that the location separator (an em/en dash or ` - `) follows.
@@ -303,7 +307,10 @@ def _restatement(segment: str) -> str:
 
 
 def _work_remains(masked: str) -> bool:
-    return bool(_WORK_REMAINS_RE.search(_NO_WORK_REMAINS_RE.sub("", masked)))
+    masked = _NO_WORK_REMAINS_RE.sub("", masked)
+    return bool(
+        _LEADING_WORK_REMAINS_RE.search(masked) or _WORK_REMAINS_RE.search(masked)
+    )
 
 
 def _has_status_detail(masked: str) -> bool:
