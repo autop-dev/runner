@@ -169,6 +169,14 @@ _STATUS_RE = re.compile(
     rf"(?:\*{{1,3}}|_{{1,3}})?(?=\s*(?:\([^()]*\)\s*)?{_STATUS_END})"
 )
 _NOT_FIXED_RE = re.compile(r"\bNOT\s+FIXED\b")
+# A reviewer can lead with the required FIXED status and then qualify it as a
+# partial fix.  Such a report still describes outstanding work and must remain
+# in finding shape for the repair run and the plane's gate.
+_WORK_REMAINS_RE = re.compile(
+    r"\b(?:but|however|part(?:ly|ial(?:ly)?)|incomplete(?:ly)?|still|"
+    r"remains?|remaining|continues?|not\s+(?:fully|completely))\b",
+    re.IGNORECASE,
+)
 # A finding's `<file>:<line>` location: everything up to the first `:<line>`
 # that the location separator (an em/en dash or ` - `) follows.
 _LOCATION_RE = re.compile(r"^.*?:[^\s\u2013\u2014]*\d(?=\s*[\u2013\u2014]|\s+-\s)")
@@ -286,7 +294,8 @@ def is_resolved(text: str, prior=frozenset()) -> bool:
         return False
     for status in _STATUS_RE.finditer(masked):
         head = _restatement(description[: status.start()])
-        if not head or head in restated:
+        tail = description[status.end() :]
+        if (not head or head in restated) and not _WORK_REMAINS_RE.search(tail):
             return True
     return False
 

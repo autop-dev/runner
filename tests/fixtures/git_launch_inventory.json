@@ -132,7 +132,7 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "c0817df34959db1bcb97406c886012c0021a595d5e43be1fea18b7a58fed0e4e",
+    "sha256": "4e0062e6fa711dbbc61facf83d19cf6808603123c2edef0afc39c64ddb1f2182",
     "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation adds no process launch."
   },
   "executor/pre_review_builtin.py": {

@@ -694,8 +694,11 @@ def compute_pre_review(
     # A FIXED report is no blocker: repairing it changes nothing, so the run
     # ended `fix_failed` and an approved draft was held (atc#71). The rewritten
     # body also keeps the plane's own `blocking_only` from reading it as one.
+    had_blockers = bool(rubric.blocking_only(body))
     body = rubric.mark_resolved(body, rubric.prior_findings(packet.get("anchors")))
     blockers = rubric.blocking_only(body)
+    if had_blockers and not blockers and not truncated:
+        verdict = "APPROVE"
     out: dict[str, Any] = {
         **base,
         "reviewer_healthy": True,

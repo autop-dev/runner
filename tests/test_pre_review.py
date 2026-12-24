@@ -1047,6 +1047,50 @@ def test_a_fixed_report_of_a_prior_blocker_starts_no_repair(
     assert "- Resolved: [BLOCKING] atc/flows/boardsnap.py:189" in block["body"]
 
 
+@pytest.mark.parametrize(
+    "status",
+    [
+        "FIXED: partially; still unguarded on retry",
+        "FIXED. But the query is still injectable",
+    ],
+)
+def test_a_partly_fixed_prior_blocker_is_repaired(reads, tmp_path, monkeypatch, status):
+    seen = []
+
+    def fix(_ctx, blockers):
+        seen.append(blockers)
+        return prv.PreReviewFixOutcome(True, "", pushed_sha=SHA)
+
+    monkeypatch.setattr(prv, "pre_review_fix", fix)
+    finding = f"- [BLOCKING] x.py:3 (missing guard) — {status}"
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(True, f"VERDICT: APPROVE\n{finding}"),
+        anchors=[SCOPE],
+    )
+    assert seen == [finding]
+    assert block["blockers"] is True
+
+
+def test_request_changes_with_only_a_resolved_prior_blocker_approves(
+    reads, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        prv, "pre_review_fix", lambda *a: pytest.fail("nothing left to repair")
+    )
+    block = _flow(
+        reads,
+        tmp_path,
+        lambda context, *, kind: RunOutcome(
+            True, f"VERDICT: REQUEST_CHANGES\n{FIXED_REPORT}"
+        ),
+        anchors=[SCOPE],
+    )
+    assert block["verdict"] == "APPROVE"
+    assert block["blockers"] is False and block["note"] == "no blockers"
+
+
 def test_only_the_outstanding_prior_blocker_is_repaired(reads, tmp_path, monkeypatch):
     seen = []
 
