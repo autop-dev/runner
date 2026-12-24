@@ -126,6 +126,48 @@ approval, with no plane change required to serve these semantics. Mirroring
 `is_resolved` into `atc/flows/rubric.py` remains proposed so the two copies agree;
 under `blocking` the body is unchanged.
 
+#### 2026-12-24 — R002 amendment: resolved recaps in pre-review (PR #38)
+
+Pre-review now recognizes prior findings in the plane's
+`=== REVIEW SCOPE — PRE-REVIEW RE-REVIEW ===` anchor as well as the round-2
+anchor. Only findings before the next section header count. A parenthetical
+label beside a location is removed when matching it to a prior finding;
+descriptive labels, including `missing guard` and `partial-index scan`, do not
+by themselves make a FIXED report outstanding. Labels explicitly describing
+partial completion (`partial fix`, `partially addressed`, `partly done`, and
+the other completion forms in `rubric.is_resolved`) or `still open` do.
+
+Resolution is verdict-aware in pre-review. Under `REQUEST_CHANGES`, a FIXED
+status with detail beyond punctuation or a trailing spec citation remains
+actionable. Under `APPROVE`, complete-fix detail may resolve, but the shared
+work-remains rules retain explicit partial or outstanding work: for example,
+`FIXED. But two issues remain` or `FIXED. It doesn't cover retries`. These are
+bounded phrase rules, not a general interpretation of prose; `no remaining
+work` is exempted. DECLINE ACCEPTED bypasses the FIXED qualification rules.
+The existing prior-location, restatement, quoted-status and NOT FIXED guards
+still apply.
+
+`compute_pre_review` marks resolved recaps as `- Resolved: [BLOCKING] ...`
+before collecting repair work or publishing the body. For each reviewer
+result separately, it may override `REQUEST_CHANGES` to `APPROVE` only when
+that result originally contained parsed blockers, all of them resolve, no
+severity-tagged list item escapes the strict parser, and the built-in verdict
+context is not truncated. Normalizing before aggregation keeps one chunk's
+resolved recap from overriding another chunk's `REQUEST_CHANGES`. Truncated
+context always retains `REQUEST_CHANGES`. Built-in skipped-file filtering
+also preserves the original verdict whenever the kept text has an unparsed
+severity line, so it cannot preempt that guard by approving early.
+
+The grammar is shared with final review: `has_gated` and `mark_resolved` use
+the default `APPROVE` interpretation, including the work-remains and label
+rules, for the existing `should` and `nit` gates. Qualified FIXED reports can
+therefore still withhold a gated approval, while complete recaps are marked
+resolved. Final review's default `blocking` gate keeps R001's existing verdict
+and body behavior. This is an intentional local change to the ported flow's
+outcome semantics; no prompt or wire-protocol change is required. No pinned
+story was supplied for this repair; the PR's stated recap behavior and the
+review findings define its scope.
+
 ### 2026-10-08 — R003: the approval gate is protocol 14, not 13 (spec 018 US2-S5)
 
 Spec 018 and atc epic/018-review-approval-gate name protocol 13 for

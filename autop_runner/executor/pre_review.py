@@ -677,6 +677,24 @@ def compute_pre_review(
         if not rd.has_strict_first_line_verdict(md):
             return fail_open("reviewer returned no verdict line")
         results.append(rd.parse_verdict(md, strict=True))
+    # A re-review reports each prior finding in finding shape with its status.
+    # Normalize each result before chunk verdicts are combined: one chunk's
+    # resolved recap cannot cancel another chunk's REQUEST_CHANGES. Unparsed
+    # severity lines likewise keep that result's reviewer verdict fail-closed.
+    prior = rubric.prior_findings(packet.get("anchors"))
+    normalized = []
+    for result_verdict, result_body in results:
+        had_blockers = bool(rubric.blocking_only(result_body))
+        marked_body = rubric.mark_resolved(result_body, prior, verdict=result_verdict)
+        if (
+            had_blockers
+            and not rubric.blocking_only(marked_body)
+            and not rubric.has_unparsed_severity(result_body)
+            and not truncated
+        ):
+            result_verdict = "APPROVE"
+        normalized.append((result_verdict, marked_body))
+    results = normalized
     if len(results) == 1:
         verdict, body = results[0]
     else:

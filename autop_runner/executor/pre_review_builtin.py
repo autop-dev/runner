@@ -121,7 +121,9 @@ def builtin_verdict_prompt(
     return prompt, clipped != context
 
 
-def _drop_skipped_findings(text: str, patterns: tuple[str, ...]) -> str:
+def _drop_skipped_findings(
+    text: str, patterns: tuple[str, ...], prior: frozenset[str] = frozenset()
+) -> str:
     if not patterns or not rd.has_strict_first_line_verdict(text):
         return text
     kept = []
@@ -132,12 +134,15 @@ def _drop_skipped_findings(text: str, patterns: tuple[str, ...]) -> str:
             dropped = True
             continue
         kept.append(line)
-    if dropped:
+    if dropped and not rubric.has_unparsed_severity("\n".join(kept)):
         # Excluded blockers cannot keep a fully covered review in draft.
+        # Unparsed severity lines keep the reviewer's original verdict.
         # compute_pre_review still rejects truncated verdict context.
-        verdict = (
-            "REQUEST_CHANGES" if rubric.has_blocking("\n".join(kept)) else "APPROVE"
+        original_verdict, _body = rd.parse_verdict(text, strict=True)
+        outstanding = rubric.mark_resolved(
+            "\n".join(kept), prior, verdict=original_verdict
         )
+        verdict = "REQUEST_CHANGES" if rubric.has_blocking(outstanding) else "APPROVE"
         kept[0] = f"VERDICT: {verdict}"
     return "\n".join(kept)
 
@@ -242,7 +247,9 @@ def run_builtin(
                 findings=turn1.result,
             )
     filtered = _drop_skipped_findings(
-        turn2.result, tuple(str(value) for value in packet.get("skip_files") or ())
+        turn2.result,
+        tuple(str(value) for value in packet.get("skip_files") or ()),
+        rubric.prior_findings(packet.get("anchors")),
     )
     return BuiltinResult(
         dataclasses.replace(turn2, result=filtered), truncated=truncated
