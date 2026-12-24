@@ -67,6 +67,7 @@ from autop_runner.executor.prompts import (
 from autop_runner.executor.review_worktree import login_key
 from autop_runner.executor.routing import FlowRoute, run_flow_agent
 from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.forge import calls as forge
 from autop_runner.worker import LeaseSession, Outcome
 
 log = logging.getLogger("autop.runner.issue_mention")
@@ -124,16 +125,7 @@ def completion_snapshot(
     read is not evidence (the core's fail-closed parse): None, and no reply
     can then complete the round."""
     try:
-        result = gitops.sh(
-            [
-                "gh",
-                "api",
-                f"repos/{repo}/issues/{int(issue)}/comments?per_page=100",
-                "--paginate",
-                "--slurp",
-            ],
-            env=env,
-        )
+        result = forge.issue_comments_page100(repo, int(issue), env=env)
     except OSError:
         return None
     if result.returncode != 0:

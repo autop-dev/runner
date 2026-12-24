@@ -32,6 +32,9 @@ points above. These callers are also covered when they contain Git argv or
 process API references. `review_checkout.head_checkout` performs the PR-head
 and optional PR-base fetches under the clone's repository lock through
 `gitops.sh`; the detached review worktree remains runner-owned and read-only.
+Shared forge host constants only centralize the existing clone URL, origin
+matcher, credential URL and PR-head ref; they do not change process argv,
+environment hardening, repository locking or launch ownership.
 
 ## Mixed-account shims and agent-owned commands
 
@@ -95,6 +98,12 @@ are not runner Git launchers on writable job checkouts.
 Other inventoried process wrappers invoke Docker, service managers, package
 installers, provider login/status, `ps`, `id`, signals, or `gh` API/issue
 operations. Setup container probe scripts only test filesystem access.
+`forge/calls.py` owns the executor's `gh` argument lists and delegates their
+launch to the existing `gitops.sh` process boundary. Its review, issue and
+publication reads, draft-PR creation and repair-note comment preserve their
+caller-owned environment and add no Git command, credential handling or
+independent process launcher. Publication and remote proof retain their
+existing retry, parsing and failure-classification logic around those calls.
 Service/Compose templates start the runner or agent; they contain no Git
 launch. `testdb.py` runs fixed `docker inspect/run/start/exec` argv for the
 direct-host test PostgreSQL (control C99), and the compose template can add

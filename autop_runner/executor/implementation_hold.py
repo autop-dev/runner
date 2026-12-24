@@ -14,8 +14,9 @@ import json
 import re
 import subprocess
 
-from autop_runner.executor import gitops
 from autop_runner.executor.outcome import RunOutcome
+from autop_runner.forge import calls as forge
+from autop_runner.forge.host import CREDENTIAL_HOST
 
 UNKNOWN = "could not verify implementation holds"
 READY_LABEL = "release-ready"
@@ -72,7 +73,8 @@ def reason(read, repo: str, issue: int, question_label="blocked-on-question") ->
             # cross-repo blockers. Do not re-read the same issue with a token
             # deliberately restricted to the worked repository.
             identity = re.fullmatch(
-                r"https://api\.github\.com/repos/([\w.-]+/[\w.-]+)/issues/([1-9]\d*)",
+                rf"https://api\.{re.escape(CREDENTIAL_HOST)}/repos/"
+                r"([\w.-]+/[\w.-]+)/issues/([1-9]\d*)",
                 str(row.get("url") or ""),
             )
             if (
@@ -119,11 +121,8 @@ def reason(read, repo: str, issue: int, question_label="blocked-on-question") ->
 
 def check(repo: str, issue: int, env, question_label="blocked-on-question") -> str:
     def read(path, pages=False):
-        args = ["gh", "api", path]
-        if pages:
-            args += ["--paginate", "--slurp"]
         try:
-            result = gitops.sh(args, env=env)
+            result = forge.api_get(path, paginate=pages, env=env)
             return json.loads(result.stdout) if result.returncode == 0 else None
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return None

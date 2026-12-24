@@ -1,8 +1,17 @@
 """Publication uses machine holds, never prose or successful CLI exits."""
 
+import subprocess
+
 import pytest
 
+from autop_runner.executor import implementation_hold
 from autop_runner.executor.implementation_hold import UNKNOWN, reason
+
+
+def test_hold_check_fails_closed_on_gh_failure(monkeypatch):
+    failed = subprocess.CompletedProcess([], 1, "", "failure")
+    monkeypatch.setattr(implementation_hold.forge, "api_get", lambda *a, **k: failed)
+    assert implementation_hold.check("acme/app", 7, {}) == UNKNOWN
 
 
 @pytest.mark.parametrize("label", ["needs-human", "blocked-on-question", "human-task"])

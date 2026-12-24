@@ -39,9 +39,10 @@ from autop_runner.credentials.broker import TokenBroker
 from autop_runner.credentials.env import job_env
 from autop_runner.executor.publication import redact_diagnostic
 from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.forge.host import WEB_BASE
 from autop_runner.worker import Executor, LeaseSession, Outcome
 
-GITHUB = "https://github.com/"
+GITHUB = WEB_BASE
 CLONE_TIMEOUT = 15 * 60
 READ_TIMEOUT = 60
 STALE_AFTER = 60 * 60

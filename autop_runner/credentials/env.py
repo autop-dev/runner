@@ -38,6 +38,7 @@ from functools import cache
 from autop_runner import gitenv
 from autop_runner.credentials import git_wrapper
 from autop_runner.credentials.broker import TokenBroker
+from autop_runner.forge.host import CREDENTIAL_URL
 
 STRIPPED = frozenset(
     {
@@ -157,8 +158,8 @@ def job_env(
     helper = f"!{python} -P -m autop_runner.credentials.git_helper"
     config = [
         ("credential.helper", ""),  # clear inherited helpers (keychain, store)
-        ("credential.https://github.com.helper", helper),
-        ("credential.https://github.com.useHttpPath", "true"),
+        (f"credential.{CREDENTIAL_URL}.helper", helper),
+        (f"credential.{CREDENTIAL_URL}.useHttpPath", "true"),
         *gitenv.shared_repository_config(separate),
     ]
     env["GIT_CONFIG_COUNT"] = str(len(config))
