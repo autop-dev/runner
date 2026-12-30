@@ -18,3 +18,7 @@ def push_url(repo: str) -> str:
 
 def pull_head_ref(number: int) -> str:
     return f"refs/pull/{number}/head"
+
+
+def review_head_ref(number: int, *, branch: str | None = None) -> str:
+    return pull_head_ref(number) if branch is None else f"refs/heads/{branch}"

@@ -2294,3 +2294,13 @@ consumers for the published review.
 
 Pre-review, promotion review and the shared rubric remain byte-identical. No
 provider credential, protocol or version behavior changes.
+
+### 2026-12-31 — R074: bound solo clone access to the job's repository
+
+For spec 106 US7, allow the inert `autop.repo` key in the solo Git config
+inspection allowlist (R066). Discovery reads the local key for inventory.
+Jobs verify the absolute origin path against `repo.git_dir` before using the
+clone. The marker alone can survive a change to the origin. A solo project
+audit or read-repository checkout needs a plane-named directory for each clone,
+so those paths refuse under this story's single-directory envelope. Setup and
+authoring use the verified control clone and omit secondary clones in solo.

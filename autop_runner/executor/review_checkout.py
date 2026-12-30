@@ -8,10 +8,11 @@ import subprocess
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
-from autop_runner.executor import gitops
+from autop_runner.executor import flowkit, gitops
 from autop_runner.executor.prepare import CLONE_TIMEOUT, READ_TIMEOUT
-from autop_runner.forge.host import pull_head_ref
+from autop_runner.forge.host import review_head_ref
 from autop_runner.redact import redact_text
 from autop_runner.worker import LeaseSession
 
@@ -119,7 +120,16 @@ def head_checkout(
     base: str = "",
 ) -> Iterator[HeadCheckout | None]:
     """Yield a detached checkout at ``head_sha``, or the inline-only fallback."""
-    clone = config.clone_of(repo)
+    solo = gitenv.RUNNER_PROFILE == "solo"
+    remote, branch = "origin", None
+    if solo:
+        _, clone, refused = flowkit.clone_for(config, session)
+        if refused is not None:
+            raise CheckoutFailed("origin check", refused.detail["error"])
+        remote = session.job["repo"]["git_dir"]
+        branch = str(session.packet["pr"].get("branch") or "")
+    else:
+        clone = config.clone_of(repo)
     if clone is None:
         session.sink().activity(
             f"no clone of {repo} on this runner; reviewing from the inline diff"
@@ -127,6 +137,12 @@ def head_checkout(
         yield None
         return
 
+    head_ref = review_head_ref(pr, branch=branch)
+    if solo:
+        refs = [head_ref, f"refs/heads/{base}"] if base else [head_ref]
+        for ref in refs:
+            if "\0" in ref or _git(clone, env, "check-ref-format", ref).returncode:
+                raise CheckoutFailed("branch validation", "invalid review branch")
     job_id = str(session.job.get("job_id") or "unknown")
     # Git lists canonical paths; ownership must use the same key even when
     # the configured clone's parent is a symlink.
@@ -148,8 +164,8 @@ def head_checkout(
                 "fetch",
                 "-q",
                 "--prune",
-                "origin",
-                pull_head_ref(pr),
+                remote,
+                head_ref,
                 timeout=CLONE_TIMEOUT,
             )
             if fetched.returncode:
@@ -158,8 +174,8 @@ def head_checkout(
                     env,
                     "ls-remote",
                     "--exit-code",
-                    "origin",
-                    pull_head_ref(pr),
+                    remote,
+                    head_ref,
                     timeout=CLONE_TIMEOUT,
                 )
                 if remote_head.returncode == 2:
@@ -176,7 +192,7 @@ def head_checkout(
                     env,
                     "fetch",
                     "-q",
-                    "origin",
+                    remote,
                     f"+refs/heads/{base}:refs/remotes/origin/{base}",
                     timeout=CLONE_TIMEOUT,
                 )

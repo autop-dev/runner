@@ -554,6 +554,7 @@ def cmd_enroll(args, config_path: pathlib.Path) -> int:
         return 1
     try:
         client = _client(url, token, profile=settings.profile)
+        gitenv.RUNNER_PROFILE = settings.profile
         reg = client.register(report(cfg))
     except ValueError as exc:
         print(f"enroll: {exc}")

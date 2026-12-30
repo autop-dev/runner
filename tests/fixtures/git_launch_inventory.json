@@ -1,11 +1,11 @@
 {
   "cli.py": {
-    "sha256": "3550678137799c198f8628b04298da34e32f52a6def3e6bdb1cb4bcbaacb5751",
-    "reason": "Docker and service-manager runner-status probes and worker delegation; no direct Git launcher. Startup applies the operator profile to transport and registration."
+    "sha256": "682ea1ad00c3ef771c4a9b231ec0857e57663ae4c500eec1ed71751726146456",
+    "reason": "Runner startup and enrollment apply the operator profile before repository discovery. Docker and service-manager probes retain their existing command boundaries."
   },
   "config.py": {
-    "sha256": "14e72282e53d3adcb4c5398009a97d0865da9fd41d4d91c7670b9dc6b22af82b",
-    "reason": "Runner Git: _origin_name inspects and binds its -C checkout; the shared origin matcher changes no launch behavior."
+    "sha256": "2f6f3c5a041248c3c2c8ac38f1601a9722ab86da2313161921f76e65ba753493",
+    "reason": "Origin and local marker reads share inspection and binding for the exact checkout. Solo discovery uses the marker only for an absolute local origin."
   },
   "credentials/env.py": {
     "sha256": "ce69f05d0a8aa3bc68ffc863a948e651c1f9da53fab4dbad9b81597bc7d61849",
@@ -40,16 +40,16 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/audit.py": {
-    "sha256": "f97eb6a18578ecfd2e4567d75de4a9d52ee2ad3558cee958985cbea55b686ed2",
-    "reason": "Runner Git delegates to prepare._subprocess_run and gitops; providers use agent runtime."
+    "sha256": "2c37051866d91937e069e57fc1d1a910ffa3cf8273bb499f1ad378ed2a338ff7",
+    "reason": "Runner Git delegates to inspected prepare and gitops callbacks. Solo project audit refuses before repository or provider work."
   },
   "executor/audit_codex.py": {
     "sha256": "97265d21c51a035ef50803e60dc3e1b31c56d820eb3fec893aa0087743d6e632",
     "reason": "Runner dynamic Git tool: guard, resolve -C, inspect/bind before self.run; grep remains non-Git."
   },
   "executor/authoring.py": {
-    "sha256": "b28e1efed7580992a1a759316d0602cf20bdb2dd7be31d447b4d19649b16bbb7",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "1120d17360ce8c1484cb231520b606b8dc16ff74c8d2b2931852fc8f032cda40",
+    "reason": "Git delegates to inspected gitops for the verified control clone. Solo authoring omits unbound secondary clones."
   },
   "executor/ci_verdict.py": {
     "sha256": "605baf36510e1c44c76bbfa34f4cda7c8de171d6fa7a1011300f57db19febd6a",
@@ -78,6 +78,10 @@
   "executor/fixes.py": {
     "sha256": "804073dbf001e76f3cff2846ed4b9c6f87bc71cf3112c059c657db702226055e",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/flowkit.py": {
+    "sha256": "6381d9a02ac33aee0cb92cae0e9ba430460b70da8b0b9f233b34420436bb8063",
+    "reason": "Solo origin verification reads the clone's origin through inspected gitops.sh and compares it to the job's local Git directory."
   },
   "executor/gatedecl.py": {
     "sha256": "0e555c8a7c8df1a323f4c1396bd1ddb3c4be52e854394162b520123315037dca",
@@ -144,8 +148,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/prepare.py": {
-    "sha256": "5ff9cdf0cd424aa7b2000c48580629ddbfc3c3da70eab9add0011a6b7b774796",
-    "reason": "Runner Git callback: harden fresh clone and inspect/bind all existing-checkout commands; the shared default clone base preserves argv."
+    "sha256": "2ed84635435e3910a6fb7c9a43b63e016bac3aec7fe662426a4b898cbc6a3c76",
+    "reason": "Harden fresh clones and inspect and bind all checkout commands. Solo validates the named directory, uses file transport and writes the marker through bound Git."
   },
   "executor/prompts.py": {
     "sha256": "f60ac23cee0d5946ea8c8e6b2ab54f31d14365513e1f18541ebb3e5647eafcc2",
@@ -168,8 +172,8 @@
     "reason": "Agent-only external Git guard URL probes; spec exempts agent Git."
   },
   "executor/read_repos.py": {
-    "sha256": "d5f449457a71d236c686602ebc9c28434c3c9e7b122bc7764b167542edcaf39f",
-    "reason": "Runner Git callback: _run inspects/binds; injected callbacks are test seams."
+    "sha256": "5c0ac6887da02d7c684283f062f5162a1958bc2a305b6f097a7fa5d46fd25514",
+    "reason": "Read-repository Git uses the inspected and bound _run callback. Solo refuses entries before any secondary checkout."
   },
   "executor/reap.py": {
     "sha256": "0d5fe8b11dcec40ddfce94b2880f58b29927904afb707bef9db29476b83fac03",
@@ -192,8 +196,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/review_checkout.py": {
-    "sha256": "bf84296747ce1e840b41f7b4a1697811852ea02b432534e77b94e0ca8e40e826",
-    "reason": "PR-head and optional base fetches plus detached-worktree lifecycle run under the clone lock and inspected gitops.sh; the shared PR-head ref preserves argv."
+    "sha256": "592b41fd8fa09d57e2f81b27bc0857d93cf163031122ae859358b0710d77f95e",
+    "reason": "Head and base fetches run under the clone lock through inspected gitops.sh. Solo checks the origin and branch ref, then fetches from the plane-named directory."
   },
   "executor/review_preflight.py": {
     "sha256": "065d9809808c53cc3c8a25701cd4400b9afcc2cb551d751856089a552fd0896b",
@@ -216,8 +220,8 @@
     "reason": "Agent session launcher and generated agent tool wrappers; caller supplies account isolation."
   },
   "executor/setup.py": {
-    "sha256": "644d9b53f9bd184c6e55151c0b6253faf7edbc5fbede8635f09a5231cd3ef9b1",
-    "reason": "Runner Git delegates to gitops; agent-authored verification shell uses registered agent session and account."
+    "sha256": "c3b267860b9a26dd2eb12e6120df3b328814c9fd3d16596c7b64d0f5fa0c762f",
+    "reason": "Runner Git delegates to gitops for the verified control clone in solo. Agent-authored verification uses the registered agent session and account."
   },
   "executor/setup_turn.py": {
     "sha256": "9274a1c182017345d6ab38831113acf0c07073c30e7cf1181021d6920930f7ba",
@@ -236,8 +240,8 @@
     "reason": "GitHub CLI reads and publication writes delegate to the existing gitops.sh process boundary; no Git command or independent launcher."
   },
   "gitenv.py": {
-    "sha256": "88bab5a0fbad05ecd52769c0bd06aa5feb7ca58aac1f723315b9a045d354decb",
-    "reason": "Runner Git bootstrap: explicit-file no-includes config reader; submodule index read inherits inspected binding. Startup profile selects HTTPS/SSH or file-only transport."
+    "sha256": "a99c5a5a45ca244c2f8de40718d4f531db0f2b0ef19ed506febd962d53ed8cb4",
+    "reason": "Hardened explicit-file config reads and inspected submodule index reads. The startup profile selects transport and permits only the exact inert marker key in solo."
   },
   "hooks/pre_pr_review_guard.sh": {
     "sha256": "9599a6c5da38ad04938eb6cd69ef91b5ca60e973b4aa89bc87eeaa26ebd4fb8f",
