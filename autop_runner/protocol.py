@@ -96,7 +96,11 @@ PROTOCOL_MIN = 16
 # 38 — implement packets carry pre_review_follows when a configured pre-review
 #      reviews the draft: the coder skips its own dedicated code review
 #      (control C101). Not gated: an older runner keeps the full self-review.
-PROTOCOL_MAX = 38
+# 39 — solo planes announce `profile` at registration and `repo.git_dir` in
+#      claims, offer jobs only at 39 or later, and serve lease-bound forge calls
+#      (control spec 106).
+PROTOCOL_MAX = 39
+SOLO_RUNNER = 39
 SPEC_INPUTS = 12
 REPAIR_SPEC = 13
 APPROVAL_GATE = 14

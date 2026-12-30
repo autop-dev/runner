@@ -16,7 +16,7 @@ command, never for a new runner entry point.
 | `executor/read_repos.py:_run` | Inspect and bind cwd for every read-repository fetch, reference check, worktree addition/removal and sweep. Audit checkout preparation uses the inspected `prepare._subprocess_run` callback. |
 | `executor/ci_verdict.py:tracked` | Inspect and bind before the `ls-files` read. |
 | `executor/audit_codex.py:AuditTools._execute` | After the audit guard admits Git, resolve its optional `-C` under scratch, inspect and bind that checkout. The shared Claude/Codex guard admits only exact per-subcommand options and validated value forms for `log`, `show` and `ls-files` (R070). Unknown flags, abbreviations and bundles refuse before launch; no admitted option enables submodule traversal, configured programs or repository selection. R069’s deleted-gitlink marker coverage and R070’s sparse-child fetch marker coverage protect this boundary. `self.run` is a runner-owned dynamic tool, not agent Git. The handed-over R067 fix and its regressions are retained. |
-| `skills.py:_git` | `-C` commands inspect and bind the skills clone (including the status submodule check). Only the initial clone uses hardening without checkout inspection. Production refuses local transports. |
+| `skills.py:_git` | `-C` commands inspect and bind the skills clone (including the status submodule check). Only the initial clone uses hardening without checkout inspection. |
 | `mobile/flutter_sdk.py:ensure` | Fresh official HTTPS clone receives `runner_git_env`. Inspect a reused SDK and the newly cloned SDK before invoking Flutter. Its trusted bootstrap/version subprocess inherits hardening; no arbitrary project command is run here. |
 | `credentials/env.py:_exec_path` | Hardened `git --exec-path` probe; no checkout operation or local config is needed. |
 | `gitenv.py:_optional_config` | The inspection bootstrap: hardened Git lists an explicit config file, includes disabled, NUL output, cwd in the private config directory. It cannot recursively require inspection of the file it is inspecting. Failures refuse. The private gitconfig is verified before every launch. If a /tmp cleaner deleted it, it is rewritten in a new private directory with the same `safe.directory` root; one that is present but not private is refused as a runner fault, not a repository one. |
@@ -36,11 +36,18 @@ Shared forge host constants only centralize the existing clone URL, origin
 matcher, credential URL and PR-head ref; they do not change process argv,
 environment hardening, repository locking or launch ownership.
 
+Spec 106 US6 sets the profile from `RuntimeSettings` at runner startup.
+`runner_git_env` keeps the cloud HTTPS/SSH allowlist and selects file-only
+transport for solo. Repository inspection, binding, and the other hardening
+entries apply in both profiles. Enrollment and the worker use the operator's
+profile to check registration. The worker stops on a mismatch before claiming
+at startup or when it detects a mismatch during refresh.
+
 ## Mixed-account shims and agent-owned commands
 
 | Launch site | Scope and reason |
 | --- | --- |
-| `credentials/env.py:job_env` generated PATH/exec-path `git` shell shims | Runner invocations inherit the inspected/bound environment from the entry points above. Agent invocations deliberately retain their own Git settings. Builtin passthrough and Python wrapper both preserve that distinction. |
+| `credentials/env.py:job_env` generated PATH/exec-path `git` shell shims | Runner invocations inherit the inspected/bound environment from the entry points above. Agent invocations deliberately retain their own Git settings. Builtin passthrough and Python wrapper both preserve that distinction. The forge Git directory exported from a solo claim is removed before provider preparation and version probes. |
 | `credentials/git_wrapper.py:_runner.git`, `_push_urls`, `_literal_push_urls`, `_resolved`, `_alias.lookup`, `main` | All eight subprocess/exec sites inherit their caller's environment. Runner callers are already inspected/hardened and the child keeps command-scope policy and metadata binding. Agent callers are exempt; hardening these unconditionally would change agent Git. Publication allowance/lease guards remain in place. |
 | `executor/external.py:_guard` generated Git guard; `executor/push_scope.py:main` | Installed for Codex/Gemini agent shells only. Git passthrough and URL probes are the agent's own Git, explicitly exempt under spec 095. Runner Git does not use this external-runtime PATH guard. |
 | `hooks/publish_guard.sh` | Claude agent Stop hook: rev-parse, status, rev-list, symbolic-ref, alternate-index add/write-tree, commit-tree and update-ref all run as the agent. Preserve its hooks/configuration and snapshot index. |

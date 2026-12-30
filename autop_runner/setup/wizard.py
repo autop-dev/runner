@@ -178,9 +178,9 @@ def _resume(answers: Answers) -> str:
     )
 
 
-def _client(url: str, token: str) -> PlaneClient:
+def _client(url: str, token: str, *, profile: str = "cloud") -> PlaneClient:
     """Seam for tests (they substitute an in-process fake plane)."""
-    return PlaneClient(url, token)
+    return PlaneClient(url, token, profile=profile)
 
 
 def run_setup(
@@ -1230,8 +1230,9 @@ def _enroll_here(answers: Answers, spot: Spot, token: str) -> None:
     """The same exchange `autop runner enroll` performs, on the host, writing
     the credential 0600 before any later step can fail."""
     from autop_runner import cli  # deferred: cli imports this module
+    from autop_runner.executor.settings import RuntimeSettings
 
-    client = _client(answers.url, token)
+    client = _client(answers.url, token, profile=RuntimeSettings.from_env().profile)
     try:
         reg = client.register(cli.report(RunnerConfig.load(spot.config)))
         if not reg.get("enrolled"):

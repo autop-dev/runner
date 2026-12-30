@@ -58,6 +58,14 @@ class Incompatible(PlaneError):
         self.plane_min, self.plane_max = plane_min, plane_max
 
 
+class ProfileMismatch(Incompatible):
+    def __init__(self, runner_profile: str, plane_profile: object):
+        PlaneError.__init__(
+            self,
+            f"runner profile {runner_profile!r} does not match plane profile {plane_profile!r}",
+        )
+
+
 class StaleLease(PlaneError):
     def __init__(self, reason: str):
         super().__init__(f"lease is {reason}")
@@ -110,9 +118,11 @@ class PlaneClient:
         timeout: float = 20,
         read: float | None = None,
         trace: Callable[[str, dict[str, Any]], None] | None = None,
+        profile: str = "cloud",
     ):
         self.url = check_url(url)
         self._token = token
+        self._profile = profile
         # The read default leaves long-poll headroom; a caller with a deadline
         # (the helper's reports) bounds it too.
         read = timeout + 70 if read is None else read
@@ -214,6 +224,9 @@ class PlaneClient:
             **report,
         }
         data = self._post("/register", body)
+        plane_profile = data.get("profile", "cloud")
+        if plane_profile != self._profile:
+            raise ProfileMismatch(self._profile, plane_profile)
         credential = data.pop("credential", None)
         if credential:
             self._token = credential

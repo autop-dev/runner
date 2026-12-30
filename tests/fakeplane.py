@@ -27,8 +27,11 @@ BOT_IDENTITY = {
 
 
 class FakePlane:
-    def __init__(self, plane_range: tuple[int, int] = (16, 16)):
+    def __init__(
+        self, plane_range: tuple[int, int] = (16, 16), *, profile: str | None = None
+    ):
         self.plane_range = plane_range
+        self.profile = profile
         # The claim reply's `git_identity` (spec 027); None omits the key, as a
         # plane older than protocol 16 would.
         self.git_identity: dict[str, Any] | None = dict(BOT_IDENTITY)
@@ -174,6 +177,8 @@ class FakePlane:
             "ignored": {"repos": [], "runtimes": []},
             "drain_requested": False,
         }
+        if self.profile is not None:
+            reply["profile"] = self.profile
         if token == ENROLL and not self.enrollment_used:
             self.enrollment_used = True
             return httpx.Response(200, json={**reply, "credential": CREDENTIAL})

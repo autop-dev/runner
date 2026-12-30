@@ -47,6 +47,7 @@ from autop_runner.client import (
     PlaneClient,
     PlaneError,
     PlaneUnavailable,
+    ProfileMismatch,
     SequenceGap,
     StaleLease,
     Unauthorized,
@@ -448,7 +449,12 @@ class Worker:
                         self._owed = None
                 return registration
 
-        self.registration = retrying(send, self.stop, self.sleep) or {}
+        try:
+            self.registration = retrying(send, self.stop, self.sleep) or {}
+        except ProfileMismatch:
+            self.exit_code = EXIT_INCOMPATIBLE
+            self.stop.set()
+            raise
         return self.registration or None
 
     def probe_due(self, now: float | None = None) -> None:

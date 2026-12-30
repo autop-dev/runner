@@ -39,8 +39,8 @@ from autop_runner.credentials.env import STRIPPED as _JOB_STRIPPED
 def fixture_file_transport(monkeypatch):
     """Allow disposable offline remotes for tests of unrelated Git behavior.
 
-    Transport refusal regressions must not request this fixture. Production
-    has no local-transport opt-in.
+    Transport refusal regressions must not request this fixture. Cloud
+    runners refuse local transport.
     """
     original = gitenv.runner_git_env
 

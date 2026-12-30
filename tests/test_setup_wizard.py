@@ -72,7 +72,9 @@ def machine(tmp_path, monkeypatch):
     monkeypatch.setattr(
         wizard,
         "_client",
-        lambda url, token: PlaneClient(url, token, transport=fake.transport()),
+        lambda url, token, **kwargs: PlaneClient(
+            url, token, transport=fake.transport(), **kwargs
+        ),
     )
     real_migrate = wizard.isolation_migrate.migrate
 

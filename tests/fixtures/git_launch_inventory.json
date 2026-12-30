@@ -1,15 +1,15 @@
 {
   "cli.py": {
-    "sha256": "7c2504a08d688651b9de324242d6a461c5c31c335c8e5e8dc5d7a63a216eec12",
-    "reason": "Docker and service-manager runner-status probes and worker delegation; no direct Git launcher."
+    "sha256": "3550678137799c198f8628b04298da34e32f52a6def3e6bdb1cb4bcbaacb5751",
+    "reason": "Docker and service-manager runner-status probes and worker delegation; no direct Git launcher. Startup applies the operator profile to transport and registration."
   },
   "config.py": {
     "sha256": "14e72282e53d3adcb4c5398009a97d0865da9fd41d4d91c7670b9dc6b22af82b",
     "reason": "Runner Git: _origin_name inspects and binds its -C checkout; the shared origin matcher changes no launch behavior."
   },
   "credentials/env.py": {
-    "sha256": "a16a393f0e5ff70da004763d6235ad9fc66b941d58e255459213263521d77b55",
-    "reason": "Runner --exec-path probe hardened; generated Git shims inherit runner binding or exempt agent environment, with the same shared credential URL."
+    "sha256": "ce69f05d0a8aa3bc68ffc863a948e651c1f9da53fab4dbad9b81597bc7d61849",
+    "reason": "Runner --exec-path probe hardened; generated Git shims inherit runner binding or exempt agent environment, with the same shared credential URL. Agent environments discard solo forge routing data."
   },
   "credentials/gh_wrapper.py": {
     "sha256": "d1bb3e3056753ebae8e608cf14b1d34d4879936c7d0386927a75a3bd686fa2f9",
@@ -132,8 +132,8 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "4d7cd10a3f0ee45417510310156dde80306cff6b2713774d8951395c0a608352",
-    "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation and verdict-aware per-chunk resolved-recap classification add no process launch."
+    "sha256": "298901377d9d0fd49e902f4b4c0817a96db1c7d3d345a1ce8d07808d73438e71",
+    "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation and verdict-aware per-chunk resolved-recap classification add no process launch. Provider version probes drop solo forge routing data."
   },
   "executor/pre_review_builtin.py": {
     "sha256": "3998f9016cfc055ebf15edf83d273f69af434609b8d1ea579f502d25276bdcf7",
@@ -208,8 +208,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/runtime.py": {
-    "sha256": "c91737365f80baaf8d38ac1e71aa89bfe21b6d5a909bd360c9a59ab91fe80b22",
-    "reason": "Provider/agent execution uses account isolation; Codex native review is an explicitly promptless provider mode and runner checkout inspection still occurs after agent exit."
+    "sha256": "55ae6aeed1219f85623e6fdf55f605b442526b8a76ccd63660fc5191465e61f9",
+    "reason": "Provider/agent execution uses account isolation; Codex native review is an explicitly promptless provider mode and runner checkout inspection still occurs after agent exit. Solo forge routing data is dropped before provider preparation."
   },
   "executor/runtime_prep.py": {
     "sha256": "f61eb4d2eba134aed71648649a109e19a864fdb0116954240184877e1c767345",
@@ -236,8 +236,8 @@
     "reason": "GitHub CLI reads and publication writes delegate to the existing gitops.sh process boundary; no Git command or independent launcher."
   },
   "gitenv.py": {
-    "sha256": "1a6f89664668af797b48d60cc80ad814d679d5abe59d9dd86ce86569c6d4a119",
-    "reason": "Runner Git bootstrap: explicit-file no-includes config reader; submodule index read inherits inspected binding."
+    "sha256": "88bab5a0fbad05ecd52769c0bd06aa5feb7ca58aac1f723315b9a045d354decb",
+    "reason": "Runner Git bootstrap: explicit-file no-includes config reader; submodule index read inherits inspected binding. Startup profile selects HTTPS/SSH or file-only transport."
   },
   "hooks/pre_pr_review_guard.sh": {
     "sha256": "9599a6c5da38ad04938eb6cd69ef91b5ca60e973b4aa89bc87eeaa26ebd4fb8f",
@@ -336,8 +336,8 @@
     "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
   },
   "setup/wizard.py": {
-    "sha256": "2ea9b9c0d746fe3209695c3c1e5a88d8595ee8b14e2746877000a605d122f6c4",
-    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+    "sha256": "756c8ab383459b8872e31379d8028bc3443a609e6b379e5c16f7c1b4f71fc1c0",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces. Host enrollment uses the operator profile."
   },
   "skills.py": {
     "sha256": "dbe418c14371b0eef9418404c13ddf14ae7987d71028a78bb7b1abacaab275d0",
@@ -356,8 +356,8 @@
     "reason": "Agent-shell output wrapper, arbitrary argv including exempt agent Git."
   },
   "worker.py": {
-    "sha256": "1151c5f0899e906ffdfbe854cc54d347f5f6a425b3f1e96c2a877cf36e03ea5c",
-    "reason": "Worker run methods and executor delegation; no direct process/Git launcher."
+    "sha256": "5ce806197e1869236dc8db4c62ff6a1af3fd95b1934afd4977838be1aae49041",
+    "reason": "Worker run methods and executor delegation; no direct process/Git launcher. A registration mismatch stops the worker."
   },
   "testdb.py": {
     "sha256": "8b899f5f471bbda9280726eb6df58d69b9451fd705820ce20f412cf911d35471",
