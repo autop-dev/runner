@@ -24,6 +24,7 @@ import pytest
 
 from autop_runner.client import PlaneClient
 from autop_runner.config import RunnerConfig
+from autop_runner.credentials.env import FORGE_GIT_DIR
 from autop_runner.executor import gitops, publication, publication_push
 from autop_runner.executor import pre_review as prv
 from autop_runner.executor import review_diff as rd
@@ -714,7 +715,9 @@ def test_provider_version_uses_agent_account(monkeypatch, tmp_path, provider, re
     monkeypatch.setattr(prv.subprocess, "Popen", popen)
     monkeypatch.setattr(Isolation, "signal_process", signal_process)
 
-    version = prv._provider_cli_version(provider, settings, env, tmp_path)
+    version = prv._provider_cli_version(
+        provider, settings, {**env, FORGE_GIT_DIR: "/plane.git"}, tmp_path
+    )
 
     assert version == ("provider 1.0" if result == "version" else "")
     assert waits == (

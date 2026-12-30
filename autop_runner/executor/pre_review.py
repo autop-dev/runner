@@ -45,6 +45,7 @@ from typing import Any
 
 from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
+from autop_runner.credentials.env import agent_env
 from autop_runner.executor import (
     credential_check,
     gitops,
@@ -138,17 +139,18 @@ def _provider_cli_version(
     cwd: pathlib.Path,
 ) -> str:
     """The provider CLI's first version line, or empty best-effort evidence."""
+    child_env = agent_env(env)
     binary = (
         settings.claude_bin
         if provider == "claude"
-        else runtime_prep.resolve_agent_bin(settings, provider, dict(env))
+        else runtime_prep.resolve_agent_bin(settings, provider, child_env)
     )
     if not binary:
         return ""
     try:
         proc = subprocess.Popen(
             [binary, "--version"],
-            env=env,
+            env=child_env,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,

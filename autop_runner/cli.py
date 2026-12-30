@@ -475,9 +475,9 @@ def cmd_doctor(config_path: pathlib.Path, *, json_output: bool = False) -> int:
     return 0 if all(check.ok for check in result.checks) else 1
 
 
-def _client(url: str, token: str) -> PlaneClient:
+def _client(url: str, token: str, *, profile: str) -> PlaneClient:
     """Seam for tests (they substitute an in-process fake plane)."""
-    return PlaneClient(url, token)
+    return PlaneClient(url, token, profile=profile)
 
 
 def helper_installed(state_dir: pathlib.Path | None) -> bool:
@@ -521,6 +521,8 @@ def report(
 
 
 def cmd_enroll(args, config_path: pathlib.Path) -> int:
+    from autop_runner.executor.settings import RuntimeSettings
+
     # Compose starts as root with only SETUID/SETGID. Enter the configured
     # account before reading its 0700 state or writing its 0600 credential.
     if execution_mode() == "container" and os.getuid() == 0:
@@ -536,8 +538,9 @@ def cmd_enroll(args, config_path: pathlib.Path) -> int:
         print(f"enroll: pass --url or set {ENV_URL}")
         return 1
     try:
+        settings = RuntimeSettings.from_env()
         cfg = RunnerConfig.load(config_path)
-    except ConfigError as exc:
+    except (ConfigError, ValueError) as exc:
         print(f"config {config_path}: {exc}")
         return 1
     if args.token_stdin:
@@ -550,7 +553,7 @@ def cmd_enroll(args, config_path: pathlib.Path) -> int:
         print("enroll: that is not an Autop enrollment token (autop_enroll_…)")
         return 1
     try:
-        client = _client(url, token)
+        client = _client(url, token, profile=settings.profile)
         reg = client.register(report(cfg))
     except ValueError as exc:
         print(f"enroll: {exc}")
@@ -616,6 +619,7 @@ def cmd_run(args, config_path: pathlib.Path) -> int:
         print(UNSET_EXECUTION)
         return 1
     from autop_runner import isolation
+    from autop_runner.executor.settings import RuntimeSettings
     from autop_runner.proclimits import disable_core_dumps
 
     try:
@@ -628,10 +632,11 @@ def cmd_run(args, config_path: pathlib.Path) -> int:
         print(DIRECT_HOST_WARNING, file=sys.stderr)
         logging.getLogger("autop.runner").warning("execution mode: direct-host")
     try:
+        settings = RuntimeSettings.from_env()
         cfg = RunnerConfig.load(config_path)
         gitenv.write_runner_gitconfig(cfg.repos_dir)
         cred = credstore.load(args.credential_file)
-        client = _client(cred.url, cred.token)
+        client = _client(cred.url, cred.token, profile=settings.profile)
     except (ConfigError, credstore.CredentialError, ValueError) as exc:
         print(f"run: {exc}")
         return 1
@@ -641,10 +646,10 @@ def cmd_run(args, config_path: pathlib.Path) -> int:
     testdb.apply(cfg.test_postgres, mode, os.environ)
     from autop_runner.executor.agentprobe import Prober
     from autop_runner.executor.registry import build_executors
-    from autop_runner.executor.settings import RuntimeSettings
 
+    gitenv.RUNNER_PROFILE = settings.profile
     settings = replace(
-        RuntimeSettings.from_env(),
+        settings,
         mobile=cfg.mobile,
         mobile_device_slots=cfg.max_concurrent_jobs,
     )

@@ -3,7 +3,7 @@ from autop_runner.client import PlaneClient
 from tests.fakeplane import CREDENTIAL, FakePlane
 
 
-def test_protocol_maximum_is_38():
+def test_protocol_maximum_is_39():
     plane = FakePlane(plane_range=(16, 34))
     client = PlaneClient(
         "https://api.autop.test", CREDENTIAL, transport=plane.transport()
@@ -12,10 +12,11 @@ def test_protocol_maximum_is_38():
     registration = client.register({"name": "macmini-1"})
 
     assert protocol.PROTOCOL_MIN == 16
-    assert protocol.PROTOCOL_MAX == 38
+    assert protocol.PROTOCOL_MAX == 39
+    assert protocol.SOLO_RUNNER == 39
     assert protocol.READY_BLOCKER == 35
     assert plane.requests[0][1]["protocol_min"] == 16
-    assert plane.requests[0][1]["protocol_max"] == 38
+    assert plane.requests[0][1]["protocol_max"] == 39
     assert registration["protocol"] == 34
     assert protocol.PROJECT_AUDIT == 24
     assert "project_audit" in protocol.FLOWS
@@ -23,7 +24,7 @@ def test_protocol_maximum_is_38():
 
 def test_read_repositories_require_protocol_33():
     """Released max-32 runners must not claim read-repository packets."""
-    assert protocol.READ_REPOS == 33 < protocol.PROTOCOL_MAX == 38
+    assert protocol.READ_REPOS == 33 < protocol.PROTOCOL_MAX == 39
     assert protocol.AUTOP_BLOCKERS == 34 < protocol.PROTOCOL_MAX
 
 

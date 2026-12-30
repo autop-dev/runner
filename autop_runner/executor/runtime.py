@@ -38,6 +38,7 @@ from collections.abc import Callable
 
 from autop_runner import gitenv
 from autop_runner.credentials.broker import for_env
+from autop_runner.credentials.env import agent_env
 from autop_runner.executor import rubric, toolchain
 from autop_runner.executor.outcome import (
     PublicationVerification,
@@ -200,6 +201,7 @@ def run_agent(
     (spec 044, R027): keep process supervision and CLI preparation, but add no
     runner-owned ``AUTOP_*`` variable or the evidence hook that depends on them.
     """
+    env = agent_env(os.environ if env is None else env)
     # Analyst/setup sessions can start in a non-repository scratch directory.
     # Remember an existing checkout so deleting its marker cannot disable the
     # post-agent check. Every runner Git operation still requires strict inspection.
@@ -239,8 +241,7 @@ def run_agent(
                 False, "mobile device slot lease failed", subtype="spawn_failed"
             )
         device_env = {"AUTOP_DEVICE_SLOT": str(device_lease.slot)}
-        base_env = dict(os.environ) if env is None else dict(env)
-        device_process_env = devices.tool_env(settings.mobile, base_env)
+        device_process_env = devices.tool_env(settings.mobile, env)
         try:
             device_env = devices.prepare(
                 device_lease,
@@ -308,8 +309,6 @@ def run_agent(
                 )
             except Exception as exc:  # noqa: BLE001 - cleanup cannot replace outcome
                 log.warning("mobile device release failed: %r", exc)
-    if env is None:
-        env = dict(os.environ)
     if not inject_runner_env:
         env = {
             key: value

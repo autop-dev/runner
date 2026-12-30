@@ -40,6 +40,7 @@ from autop_runner.credentials import git_wrapper
 from autop_runner.credentials.broker import TokenBroker
 from autop_runner.forge.host import CREDENTIAL_URL
 
+FORGE_GIT_DIR = "AUTOP_FORGE_GIT_DIR"
 STRIPPED = frozenset(
     {
         "GH_TOKEN",
@@ -50,6 +51,7 @@ STRIPPED = frozenset(
         "AUTOP_RUNNER_TOKEN",
         "AUTOP_ENROLL_TOKEN",
         "AUTOP_RUNNER_PUSH_SCOPE",
+        FORGE_GIT_DIR,
         "GIT_ASKPASS",
         "SSH_ASKPASS",
     }
@@ -96,6 +98,13 @@ def scrubbed(base: Mapping[str, str]) -> dict[str, str]:
         for k, v in gitenv.scrub(dict(base)).items()
         if k not in STRIPPED and not k.startswith("AUTOPILOT_")
     }
+
+
+def agent_env(base: Mapping[str, str]) -> dict[str, str]:
+    """Keep the job's broker environment while dropping runner routing data."""
+    env = dict(base)
+    env.pop(FORGE_GIT_DIR, None)
+    return env
 
 
 def job_env(
@@ -151,8 +160,13 @@ def job_env(
             shim.chmod(shim_mode)
     env["PATH"] = f"{bin_dir}{os.pathsep}{base.get('PATH', '')}"
     env["AUTOP_TOKEN_SOCKET"] = str(broker.socket_path)
-    repo = broker.audit_repo or ((broker.job or {}).get("repo") or {}).get("full_name")
+    repository = (broker.job or {}).get("repo") or {}
+    repo = broker.audit_repo or repository.get("full_name")
     env["AUTOP_JOB_REPO"] = repo if isinstance(repo, str) else ""
+    if gitenv.RUNNER_PROFILE == "solo":
+        git_dir = repository.get("git_dir")
+        if isinstance(git_dir, str) and git_dir:
+            env[FORGE_GIT_DIR] = git_dir
     # Keep routing metadata outside AUTOP_READ_REPO_<NAME> checkout variables.
     env["AUTOP_CREDENTIAL_READ_REPOS"] = ",".join(sorted(broker.read_repos))
     helper = f"!{python} -P -m autop_runner.credentials.git_helper"

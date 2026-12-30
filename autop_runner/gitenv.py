@@ -36,6 +36,8 @@ from typing import Any
 log = logging.getLogger("autop.runner")
 
 RUNNER_CREDENTIAL_KEYS = frozenset({"AUTOP_RUNNER_TOKEN", "AUTOP_ENROLL_TOKEN"})
+# Set from RuntimeSettings at runner startup, before any worker threads start.
+RUNNER_PROFILE = "cloud"
 RUNNER_GITCONFIG: pathlib.Path | None = None
 _config_dir: tempfile.TemporaryDirectory | None = None
 _config_repos_dir: pathlib.Path | None = None
@@ -61,7 +63,7 @@ HARDENING = (
     ("maintenance.auto", "false"),
     ("gc.auto", "0"),
     # Local transport children discard command-scope hardening before loading
-    # the destination's config/hooks. Refuse paths and file:// after rewrites.
+    # the destination's config/hooks. Cloud refuses local paths and file://.
     ("protocol.file.allow", "never"),
 )
 _LFS = {
@@ -321,10 +323,14 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     # Replace inherited policy too. Git enforces this after URL rewriting and
     # for explicit command destinations, before launching a transport helper.
-    env["GIT_ALLOW_PROTOCOL"] = "https:ssh"
+    solo = RUNNER_PROFILE == "solo"
+    env["GIT_ALLOW_PROTOCOL"] = "file" if solo else "https:ssh"
     env["GIT_CONFIG_GLOBAL"] = str(_current_gitconfig())
     config = [(k, v) for k, v in existing if k is not None and v is not None]
-    config.extend(HARDENING)
+    config.extend(
+        (key, "always" if solo and key == "protocol.file.allow" else value)
+        for key, value in HARDENING
+    )
     env["GIT_CONFIG_COUNT"] = str(len(config))
     for n, (key, value) in enumerate(config):
         env[f"GIT_CONFIG_KEY_{n}"] = key
@@ -348,7 +354,7 @@ def _unsafe(key: str, value: str) -> bool:
     ):
         # Even helpers named after an allowed protocol are unnecessary.
         # Ordinary URLs (including IPv6 SSH) and scp-style SSH are fine;
-        # Git's transport allowlist rejects paths, file and other schemes.
+        # Git's transport allowlist enforces the configured profile.
         return variable in {"url", "pushurl"} and bool(re.match(r"^[^/:]+::", value))
     return True
 

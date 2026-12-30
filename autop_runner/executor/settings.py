@@ -133,6 +133,7 @@ class RuntimeSettings:
     mobile_probe_lock: threading.Lock = dataclasses.field(
         default_factory=threading.Lock, compare=False, repr=False
     )
+    profile: str = "cloud"
 
     @property
     def review_startup(self):
@@ -156,9 +157,15 @@ class RuntimeSettings:
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> RuntimeSettings:
         env = os.environ if env is None else env
+        profile = env.get("AUTOP_PROFILE", "cloud")
+        if profile not in {"cloud", "solo"}:
+            raise ValueError(
+                f"unknown AUTOP_PROFILE {profile!r}; expected cloud or solo"
+            )
         state = pathlib.Path(env.get("AUTOP_STATE", "~/.autop")).expanduser()
         return cls(
             state_dir=state,
+            profile=profile,
             isolation=current(),
             claude_bin=env.get("AUTOP_CLAUDE_BIN", "claude"),
             prompt_transport=env.get("AUTOP_PROMPT_TRANSPORT", "stdin").lower(),
