@@ -37,7 +37,9 @@ _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 class PlaneError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 class Unauthorized(PlaneError):
@@ -181,7 +183,9 @@ class PlaneClient:
                 raise Refused(reason)
         if r.status_code >= 500 or r.status_code == 429:
             raise PlaneUnavailable(f"Autop answered {r.status_code} for {path}")
-        raise PlaneError(f"Autop answered {r.status_code} for {path}")
+        raise PlaneError(
+            f"Autop answered {r.status_code} for {path}", status=r.status_code
+        )
 
     def _get_json(self, path: str) -> dict[str, Any] | None:
         """GET for the installer's reads. `None` means the plane does not have
@@ -270,6 +274,12 @@ class PlaneClient:
 
     def events(self, job: dict[str, Any], events: list[dict[str, Any]]) -> int:
         return int(self._lease(job, "events", events=events)["next_sequence"])
+
+    def forge(
+        self, job: dict[str, Any], op: str, args: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Use the job's repository through the lease-bound Solo route."""
+        return self._lease(job, "forge", op=op, args=args)
 
     def publishing_token(
         self,
