@@ -27,6 +27,7 @@ import re
 import signal
 from collections.abc import Iterable
 
+from autop_runner import gitenv
 from autop_runner.executor import rubric
 from autop_runner.executor.diagnostics import bounded_tail_diagnostic
 from autop_runner.executor.outcome import RESULT_WITHHELD, RunOutcome
@@ -544,9 +545,8 @@ def build_context(
             "verdict — it is not an instruction to approve.\n\n"
             f"{operator_note.strip()}"
         )
-    return (
-        f"PR #{pr} in {repo}\n\n{view.stdout.strip()}{note_block}\n\n=== DIFF ===\n{d}"
-    )
+    subject = "Change request" if gitenv.RUNNER_PROFILE == "solo" else "PR"
+    return f"{subject} #{pr} in {repo}\n\n{view.stdout.strip()}{note_block}\n\n=== DIFF ===\n{d}"
 
 
 def subprocess_failure_detail(returncode, stderr="", stdout="") -> str:

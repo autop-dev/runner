@@ -25,6 +25,7 @@ from autop_runner.executor import rubric
 from autop_runner.executor.outcome import RunOutcome, timeout_phase
 from autop_runner.executor.prompts import Conventions
 from autop_runner.executor.publication import PUSH_REJECTED, bounded_diagnostic
+from autop_runner.executor.review_completion import REPLY_FILE
 from autop_runner.executor.runtime_prep import dump_run
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.redact import redact_text
@@ -250,21 +251,32 @@ def continuation_reason(
     return ""
 
 
-def fix_outcome_contract(c: Conventions, pr: int, repo: str, branch: str) -> str:
+def fix_outcome_contract(
+    c: Conventions, pr: int, repo: str, branch: str, *, solo: bool = False
+) -> str:
     """The terminal contract for a repair agent prompt (core ed6add5 wording,
     D35 markers): a pushed repair or the fixed `DECLINE:` / `reason:` block."""
+    destination = (
+        f"in `{REPLY_FILE}` for the runner to post" if solo else "in one PR comment"
+    )
+    delivery = (
+        f"Leave `{REPLY_FILE}` uncommitted."
+        if solo
+        else f"Post that declaration with `gh pr comment {pr} --repo {repo}`."
+    )
+    subject = "reply file" if solo else "comment"
     return (
         "Required terminal outcome — do not end this run until exactly one is true:\n"
         f"1. Fix every forwarded BLOCKING finding, commit it, and push to `{branch}`; or\n"
         "2. Make no code change only when you can decline EVERY forwarded BLOCKING "
-        "finding with one shared, one-line spec rationale in one PR comment.\n\n"
-        f"The no-change comment's first line must be exactly `{c.marker}`, "
+        f"finding with one shared, one-line spec rationale {destination}.\n\n"
+        f"The no-change {subject}'s first line must be exactly `{c.marker}`, "
         f"its second line exactly `{c.review_complete}`, and it must use this "
         "exact declaration shape:\n"
         f"{c.marker}\n{c.review_complete}\n"
         "DECLINE:\n"
         "reason: Spec FR-001 permits the current behaviour.\n\n"
-        f"Post that declaration with `gh pr comment {pr} --repo {repo}`. An old table, an "
+        f"{delivery} An old table, an "
         "empty or malformed declaration, or a promise to continue later is not a "
         "terminal outcome."
     )
