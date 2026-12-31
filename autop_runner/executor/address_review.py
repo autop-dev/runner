@@ -80,7 +80,7 @@ from autop_runner.executor.prompts import (
     with_contract,
 )
 from autop_runner.executor.review_diff import pr_head_sha
-from autop_runner.executor.review_task import build_task
+from autop_runner.executor.review_task import build_task, solo_conversation
 from autop_runner.executor.routing import FlowRoute, run_flow_agent
 from autop_runner.executor.runtime_prep import dump_run
 from autop_runner.executor.settings import RuntimeSettings
@@ -317,12 +317,15 @@ def _run(session, settings, repo, repo_dir, genv, read_checkouts) -> Outcome:
         return spec_refusal(exc, cap=cap, sha=sha)
     base = getattr(wt, "base", "") or rw.pr_base(repo, pr, env=genv)
     declared, gate_facts = gatedecl.load(repo_dir, base) if base else (None, {})
-    task = build_task(packet, repo, c)
+    solo = settings.profile == "solo"
+    task = build_task(packet, repo, c, solo=solo)
     state = packet.get("state") or ""
     trigger = packet.get("trigger_comment_id")
     # Spec 301: a formal review body binds its no-change reply to the review.
     review_id = packet.get("review_id")
-    contract = rc.completion_contract(branch, trigger, c, review_id=review_id)
+    contract = rc.completion_contract(
+        branch, trigger, c, review_id=review_id, solo=solo
+    )
     prompt = with_contract(
         task_packet(
             sink,
@@ -337,7 +340,10 @@ def _run(session, settings, repo, repo_dir, genv, read_checkouts) -> Outcome:
             ),
             exceptions=(f"review state: {state}" if state else "") or "none",
             completion=(
-                f"Push a verified change to `{branch}`, or post the strict marked "
+                f"Push a verified change to `{branch}`, or write the strict marked "
+                f"NO_CHANGE declaration to `{rc.REPLY_FILE}`."
+                if solo
+                else f"Push a verified change to `{branch}`, or post the strict marked "
                 "NO_CHANGE declaration with its reason."
             ),
             fallback=f"{task}\n\nReviewer feedback:\n{feedback}",
@@ -348,6 +354,8 @@ def _run(session, settings, repo, repo_dir, genv, read_checkouts) -> Outcome:
     prompt += read_repos_section(read_checkouts)
     if packet.get("source") == "mention" and packet.get("mention_context"):
         prompt += "\n\n" + str(packet["mention_context"])
+    if solo:
+        prompt += solo_conversation(repo, pr, genv)
     prompt += spec_note + conflict_note(wt, repo_dir, branch, genv)
     # Exit zero is only a runtime fact: snapshot every coder reply (and, when
     # readable, every inline one) before the run so an old — or old and
@@ -434,6 +442,7 @@ def _run(session, settings, repo, repo_dir, genv, read_checkouts) -> Outcome:
     outcome = RunOutcome(False, "address_review did not start")
     with gitops.busy(wt):
         while True:
+            reply_ready = solo and rc.clear_solo_reply(wt)
             if continuation_pending:
                 continuation_pending = False
                 resumed = rc.resume_continuation(
@@ -520,6 +529,23 @@ def _run(session, settings, repo, repo_dir, genv, read_checkouts) -> Outcome:
             if outcome.subtype == "cancelled" or session.abort.is_set():
                 break
             if (
+                reply_ready
+                and (outcome.ok or outcome.subtype == "completion_missing")
+                and completion_before is not None
+                and completion_before[0] == sha
+                and run_start_sha
+                and gitops.head_sha(wt, env=genv) == run_start_sha
+            ):
+                rc.post_solo_reply(
+                    wt,
+                    repo,
+                    pr,
+                    genv,
+                    sha,
+                    rc.no_change_opening(c, trigger, review_id),
+                    cancelled=session.abort.is_set,
+                )
+            if (
                 not continuation_attempted
                 and outcome.ok
                 and outcome.returncode == 0
@@ -534,7 +560,9 @@ def _run(session, settings, repo, repo_dir, genv, read_checkouts) -> Outcome:
                 observed = True
                 instruction = (
                     rc.continuation_instruction(
-                        completion_error, unchanged_head=head == completion_before[0]
+                        completion_error,
+                        unchanged_head=head == completion_before[0],
+                        solo=solo,
                     )
                     if completion_error
                     else ""

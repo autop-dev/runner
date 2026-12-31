@@ -32,8 +32,8 @@
     "reason": "Non-Git process ancestry probe: /bin/ps."
   },
   "executor/address_review.py": {
-    "sha256": "59788aacae46e23a215b6a671678653eb0852670eb086db688f95ea15265b7f2",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "961996b83170f4c0f2980888ec213ecb547947315e57e6fc5ec04df670aa8652",
+    "reason": "Solo revision reads conversation and head through the forge adapter, uses inspected scratch-path checks, and posts through the lease-bound broker. Agent launches and continuation keep their runtime and Git boundaries."
   },
   "executor/agentprobe.py": {
     "sha256": "988e7031b974f7981c8dd9aaa72f420ef9a007de69e6de3e8b7879c7de373f6f",
@@ -140,16 +140,16 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "227f0a63530486eb1638d49109c0384f97bfa98b164a6b48a0722eee105934ed",
-    "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation and verdict-aware per-chunk resolved-recap classification add no process launch. Provider version probes drop solo forge routing data."
+    "sha256": "7d915b2207af414c17e233f0cf3120902b49790fa93f2a8fe6adcebb907981a7",
+    "reason": "Git delegates to inspected gitops/read_repos. Per-tier built-in selection and provider version probes use existing agent isolation. Solo repairs read conversation and head through the forge adapter, use inspected scratch-path checks, and post through the lease-bound broker. Provider version probes drop solo forge routing data."
   },
   "executor/pre_review_builtin.py": {
-    "sha256": "3998f9016cfc055ebf15edf83d273f69af434609b8d1ea579f502d25276bdcf7",
-    "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes; no runner Git or independent subprocess is launched. Temporary spec sharing only changes group ownership and read/traverse modes, retaining runner ownership and denying agent writes. Skipped-file filtering preserves the original verdict for unparsed severity lines using only in-memory text checks."
+    "sha256": "3f04a755189097bf6a06ceaa06d6c2ce5c51d26f1c97af8589e3cd7263b5893c",
+    "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes. Temporary spec sharing retains runner ownership and denies agent writes. Skipped-file filtering and Solo reviewer wording only transform in-memory text."
   },
   "executor/pre_review_outcome.py": {
-    "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "014e4d1bd513297f6a92fb6cfbc36ad8efa6bb0d621b9c41b2a217e486ceefe0",
+    "reason": "Repair outcome classification, Solo reply contract wording, and bounded local run-dump diagnostics use existing helpers. This module starts no independent process."
   },
   "executor/prepare.py": {
     "sha256": "2ed84635435e3910a6fb7c9a43b63e016bac3aec7fe662426a4b898cbc6a3c76",
@@ -196,8 +196,8 @@
     "reason": "Provider analyst app-server/version launch; audit Git callbacks execute separately via hardened AuditTools."
   },
   "executor/review.py": {
-    "sha256": "6f5f0c365829f32229df9ac82fa576c1fd5e015f2dbb16f9853737616686f506",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "703ec80d4ff69ecf52125d135eb3e23d73ac9eeb13e3b1360a570e667e31f7c5",
+    "reason": "Solo review wording follows the runner profile. Diff and head reads use the inspected forge adapter; checkout operations and provider turns keep their existing Git and read-only runtime boundaries."
   },
   "executor/review_checkout.py": {
     "sha256": "ff1268ffa65df701e46539aa7718522ce71d7e5feb82dc5ef4321d792e271f5e",

@@ -81,6 +81,13 @@ guard install the refusing script from `credentials/gh_refuse.py`. Claude
 also receives the explicit `gh` denial. Draft creation and comments go
 through the runner-only lease-bound forge channel.
 
+Spec 106 US12 reads conversations through the existing Solo forge adapter
+and uses the inspected `ci_verdict.tracked` Git read for the reply scratch
+path. The runner checks the live head through `forge/solo.py:_git` before a
+reply and posts through the existing lease-bound comment operation. Custom
+and built-in reviewer prompt changes keep the existing provider launches and
+read-only review guards.
+
 ## Other subprocess and shell surfaces
 
 The pre-review's handling of resolved prior findings (atc#71) only reads and
