@@ -267,6 +267,8 @@ def checkouts(
         return
     if not isinstance(entries, list):
         raise ReadRepoError("(packet)", "read_repos is not a list")
+    if entries and gitenv.RUNNER_PROFILE == "solo":
+        raise ReadRepoError("(packet)", "read repositories are unavailable in Solo")
 
     env_repos: dict[str, str] = {}
     for entry in entries:

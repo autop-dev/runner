@@ -37,6 +37,21 @@ Shared forge host constants only centralize the existing clone URL, origin
 matcher, credential URL and PR-head ref; they do not change process argv,
 environment hardening, repository locking or launch ownership.
 
+Spec 106 US7 adds solo clone and review paths. Enrollment uses the startup
+profile for discovery. Config inspection allows the exact `autop.repo` key
+in solo, and discovery reads the local marker through the same bound Git
+environment as the origin read. Preparation validates the plane-named Git
+directory, clones with file transport, and writes the marker through the
+inspected checkout before exposing a new clone for discovery.
+`flowkit.clone_for` reads the origin through `gitops.sh` and verifies that it
+resolves to the directory in the job envelope. Review validates the branch
+ref and fetches it from that directory through `gitops.sh` under the clone
+lock. Setup and authoring use the verified control clone in solo. Project
+audit and read-repository checkouts refuse in solo because the envelope
+supplies one directory.
+If the solo clone is missing, review and built-in pre-review return the
+effect-free abandonment before any checkout Git or reviewer runs.
+
 Spec 106 US6 sets the profile from `RuntimeSettings` at runner startup.
 `runner_git_env` keeps the cloud HTTPS/SSH allowlist and selects file-only
 transport for solo. Repository inspection, binding, and the other hardening

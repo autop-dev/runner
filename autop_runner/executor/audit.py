@@ -32,6 +32,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig, valid_full_name
 from autop_runner.credentials.broker import TokenBroker
 from autop_runner.credentials.env import job_env
@@ -344,6 +345,12 @@ def make_project_audit_executor(
     run = run or _subprocess_run
 
     def execute(session: LeaseSession) -> Outcome:
+        if gitenv.RUNNER_PROFILE == "solo":
+            return Outcome(
+                "failed",
+                {"error": "project audit is unavailable in Solo"},
+                effect_free=True,
+            )
         packet = session.packet
         cfg = AgentConfig.from_wire(dict((packet.get("route") or {}).get("full") or {}))
         cap = cfg.max_turns

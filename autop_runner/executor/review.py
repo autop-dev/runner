@@ -58,6 +58,7 @@ from autop_runner.executor import review_runtime as rt
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.prompts import read_repos_section, task_packet
 from autop_runner.executor.review_checkout import (
+    CheckoutAbandoned,
     CheckoutFailed,
     HeadMoved,
     head_checkout,
@@ -787,6 +788,8 @@ def make_pr_review_executor(
                         startup=settings.review_startup,
                         review_prefix=prefix,
                     )
+            except CheckoutAbandoned as exc:
+                return exc.outcome
             except HeadMoved:
                 result = ReviewResult(
                     False,

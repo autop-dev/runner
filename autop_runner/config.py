@@ -19,6 +19,7 @@ import re
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import partial
 
 from autop_runner import gitenv
 from autop_runner.forge.host import ORIGIN_RE
@@ -216,9 +217,8 @@ class RunnerConfig:
 
     def ready_repos(self) -> tuple[RepoMapping, ...]:
         """Explicit mappings whose workspace holds a checkout (`.git`, a
-        directory or a worktree's file), plus every GitHub clone found
-        under `repos_dir` (flat or owner/name) (identified by its `origin` URL, so a repo
-        the plane prepared is reported without editing this file). An empty
+        directory or a worktree's file), plus clones found under `repos_dir`
+        (flat or owner/name) by their GitHub origin or solo marker. An empty
         mapped directory is not ready: reporting it would let the plane offer
         work the runner can only refuse. Calls `git remote get-url` once per
         child of `repos_dir`; keep `repos_dir` to the runner's own clones."""
@@ -285,23 +285,28 @@ class RunnerConfig:
 
 
 def _origin_name(path: pathlib.Path, *, refuse_unsafe: bool = False) -> str | None:
-    """`owner/name` from `path`'s `origin` remote, or None if `path` is not a
-    git checkout, has no readable `origin`, or that origin is not a
-    well-formed GitHub `owner/name` (also rejects a syntactically-permissive
-    `_ORIGIN_RE` match, e.g. `../..`, that `valid_full_name` would refuse;
-    see `origin_repo_name`). Read-only; any failure means 'not a usable
-    clone', not an error."""
+    """Read the name from a GitHub origin or a marked local checkout."""
     if not (path / ".git").exists():
         return None
     try:
-        r = subprocess.run(
-            ["git", "-C", str(path), "remote", "get-url", "origin"],
+        read = partial(
+            subprocess.run,
             capture_output=True,
             text=True,
             timeout=10,
             check=False,
             env=gitenv.runner_repository_env(path),
         )
+        git = ["git", "-C", str(path)]
+        r = read([*git, "remote", "get-url", "origin"])
+        if gitenv.RUNNER_PROFILE == "solo":
+            if r.returncode or not pathlib.Path(r.stdout).is_absolute():
+                return None
+            marker = read(
+                [*git, "config", "--local", "--null", "--get-all", "autop.repo"]
+            )
+            name = marker.stdout.removesuffix("\0")
+            return name if marker.returncode == 0 and _REPO_RE.fullmatch(name) else None
     except gitenv.UnsafeRepositoryConfig:
         if refuse_unsafe:
             raise
@@ -326,7 +331,7 @@ def origin_repo_name(url: str) -> str | None:
 
 
 def _discover(repos_dir: pathlib.Path | None) -> list[tuple[pathlib.Path, str]]:
-    """Discover flat and owner/name GitHub clones below `repos_dir`. Read-only; failures are
+    """Discover flat and owner/name clones below `repos_dir`. Read-only; failures are
     'not a clone'. An unreadable `repos_dir` (e.g. permission denied partway
     through the listing) is 'no more clones found', not a crash."""
     if repos_dir is None or not repos_dir.is_dir():

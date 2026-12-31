@@ -340,6 +340,8 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
 
 def _unsafe(key: str, value: str) -> bool:
     key = key.lower()
+    if key == "autop.repo" and RUNNER_PROFILE == "solo":
+        return False
     if key in _LFS:
         return value != _LFS[key]
     if key in _LOCAL_KEYS:
@@ -357,6 +359,23 @@ def _unsafe(key: str, value: str) -> bool:
         # Git's transport allowlist enforces the configured profile.
         return variable in {"url", "pushurl"} and bool(re.match(r"^[^/:]+::", value))
     return True
+
+
+def local_git_directory(value: object) -> pathlib.Path | None:
+    """Verify the exact Git directory before Git can try a suffixed path."""
+    if not isinstance(value, str) or not pathlib.Path(value).is_absolute():
+        return None
+    try:
+        path = pathlib.Path(value).resolve(strict=True)
+        _validate_git_dir(path, path)
+    except (OSError, ValueError):
+        return None
+    return path
+
+
+def same_local_origin(origin: str, expected: object) -> bool:
+    named = local_git_directory(expected)
+    return named is not None and named == local_git_directory(origin)
 
 
 def _read_text(path: pathlib.Path) -> str:
