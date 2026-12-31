@@ -94,9 +94,15 @@ def test_the_scrub_runs_before_any_test_of_an_agent_session(tmp_path):
             sys.executable,
             "-m",
             "pytest",
-            "-q",
+            "-v",
+            # Two assertions verify the child's own startup without an xdist pool.
+            "-n",
+            "0",
             "-p",
             "no:cacheprovider",
+            # Keep the child out of the shared numbered-directory cleanup.
+            "--basetemp",
+            str(tmp_path / "child"),
             f"{__file__}::test_no_runner_session_variable_reaches_the_suite",
             f"{__file__}::test_no_git_location_or_config_override_reaches_the_suite",
         ],
