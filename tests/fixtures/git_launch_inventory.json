@@ -92,7 +92,7 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/gitops.py": {
-    "sha256": "9cbda06e13b65b1205e7da14e564d390df4e78c99a5efb12fa172b8cb59280f9",
+    "sha256": "d4d9c6fbeaf842b2a0837d58a2569d7c49c8b9a75415ef5658636c500403d835",
     "reason": "Runner Git: inspect/bind effective cwd including -C; refuse unsupported global options."
   },
   "executor/human_followups.py": {
@@ -112,8 +112,8 @@
     "reason": "Read the Solo description through a bounded scratch-file parser; existing runtime and inspected Git delegation apply."
   },
   "executor/implement_publish.py": {
-    "sha256": "b256cacb791a7e0ab115d2a9d010c1eedacc71d8548c6fe54e6799db44612fe5",
-    "reason": "Solo checks the observed remote head, worktree status and ancestry through inspected Git helpers before lease-bound publication."
+    "sha256": "83c8f3ccb9b2c9a33431055288612fce99bf0a7ca8e1780da7e57134ba7a4034",
+    "reason": "Solo checks the observed remote head, tracked and non-ignored worktree changes, and ancestry through inspected Git helpers before lease-bound publication."
   },
   "executor/implement_recovery.py": {
     "sha256": "5b8f160ae9475fd8f06d85912bc7fa2e3f59f48138974824cf0bea006b839c69",

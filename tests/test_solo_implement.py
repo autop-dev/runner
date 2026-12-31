@@ -57,7 +57,7 @@ def git(*args):
 
 emit({{"type": "system", "subtype": "init", "model": "opus", "session_id": "solo-1"}})
 scratch = pathlib.Path(".autop")
-if scenario in ("description", "resume", "malformed"):
+if scenario in ("description", "ignored_build", "resume", "malformed"):
     scratch.mkdir(exist_ok=True)
     description = os.environ["SOLO_TEST_DESCRIPTION"]
     if scenario == "malformed":
@@ -65,6 +65,8 @@ if scenario in ("description", "resume", "malformed"):
     (scratch / "pr.md").write_text(description)
 if scenario != "no_work" and "--resume" not in sys.argv:
     pathlib.Path("export.txt").write_text("Offline export\n")
+    if scenario == "ignored_build":
+        pathlib.Path(".gitignore").write_text("/dist/\n")
     git("add", "-A")
     git("commit", "-qm", "feat: export offline", "--author=Wrong Name <wrong@example.test>")
 if scenario == "symlink":
@@ -81,6 +83,9 @@ if scenario not in ("no_work", "commit_only", "resume") or "--resume" in sys.arg
         git("add", "late_fix.txt")
         git("commit", "-qm", "fix: include late export edit")
     git("push", "-q", "origin", "HEAD:refs/heads/feat/issue-1")
+    if scenario == "ignored_build":
+        pathlib.Path("dist").mkdir(exist_ok=True)
+        pathlib.Path("dist/export.txt").write_text("Generated export\n")
     if scenario == "dirty" and "--resume" not in sys.argv:
         pathlib.Path("late_fix.txt").write_text("Include this edit in the draft\n")
 emit({{"type": "result", "subtype": "success", "result": "done", "num_turns": 1}})
@@ -269,9 +274,11 @@ def test_prompt_delivers_long_task_evidence_and_latest_reply(
     assert git(world.bare, "ls-tree", "-r", "--name-only", BRANCH) == "export.txt"
 
 
-def test_pushed_work_becomes_one_draft_from_the_description_file(world):
-    report = world.run("description")
+@pytest.mark.parametrize("scenario", ["description", "ignored_build"])
+def test_pushed_work_becomes_one_draft_from_the_description_file(world, scenario):
+    report = world.run(scenario)
     assert report["action"] == "complete", report
+    assert len(world.calls()) == 1
     [draft] = world.drafts
     assert draft["draft"]
     assert (draft["title"], draft["body"]) == (TITLE, BODY)
@@ -279,7 +286,8 @@ def test_pushed_work_becomes_one_draft_from_the_description_file(world):
     assert outcome["pr"] == draft["number"]
     assert outcome["head_sha"] == draft["head"]["sha"]
     assert outcome["run"]["pushed_sha"] == draft["head"]["sha"]
-    assert git(world.bare, "ls-tree", "-r", "--name-only", BRANCH) == "export.txt"
+    tracked = ".gitignore\nexport.txt" if scenario == "ignored_build" else "export.txt"
+    assert git(world.bare, "ls-tree", "-r", "--name-only", BRANCH) == tracked
 
 
 @pytest.mark.parametrize(

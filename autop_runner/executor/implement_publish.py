@@ -155,7 +155,7 @@ def publish(
         sha = found.verification.observed_sha
         if not sha or sha != found.verification.expected_sha:
             return False
-        if not gitops.wt_clean(str(wt), env=genv):
+        if not gitops.wt_clean(str(wt), env=genv, include_ignored=False):
             return False
         if found.pr is not None:
             return True

@@ -82,8 +82,9 @@ also receives the explicit `gh` denial. Draft creation and comments go
 through the runner-only lease-bound forge channel.
 
 Spec 106 US11 reads the implement task through that channel and publishes a
-draft after proving the agent-pushed head. Its ancestry check uses
-`gitops.sh` in the inspected implement worktree. Solo skips receiver pushes,
+draft after proving the agent-pushed head. Its ancestry and status checks use
+`gitops.sh` in the inspected implement worktree. The status check for draft
+publication omits Git-ignored entries. Solo skips receiver pushes,
 including during resume and timeout recovery. The Stop hook gives Solo
 completion instructions with the same agent-owned Git commands.
 
