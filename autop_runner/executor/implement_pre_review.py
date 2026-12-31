@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 import time
 
 from autop_runner import gitenv
@@ -176,13 +177,13 @@ def pr_description(wt, issue, *, solo=False):
     body = body.strip()
     summary = human_part(body)
     closes = f"Closes #{issue}"
-    closes_issue = closes in (body.splitlines() if solo else summary)
+    closes_issue = re.search(rf"\b{closes}(?!\w)", body) if solo else closes in summary
     if not title or not body or not closes_issue:
         raise ValueError(
             ".autop/pr.md needs a title, PR body and closing issue reference"
         )
     size = len(summary.encode())
-    if size > PR_SUMMARY_MAX:
+    if not solo and size > PR_SUMMARY_MAX:
         raise DescriptionTooLong(
             "[BLOCKING] PR description: the part before the first <details> is "
             f"{size} bytes; the ceiling is {PR_SUMMARY_MAX}. Move the compliance "

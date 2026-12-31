@@ -100,20 +100,20 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement.py": {
-    "sha256": "df694b099ba3a9da508aa1085adfadaf799d1c951f162307deb0a6cc89282823",
-    "reason": "Implement orchestration selects the Solo contract and lease-bound forge reads; existing Git and agent launch boundaries apply."
+    "sha256": "71d3425ef3d9ec2909d761ddff9260d0e2746b0eef133699e52e6607b502a261",
+    "reason": "Implement orchestration stages overflow Solo evidence and uses lease-bound forge reads; existing Git and agent launch boundaries apply."
   },
   "executor/implement_credential_recovery.py": {
     "sha256": "a392d6e00e613c0c04fd0c0b3fe29c217d2fa3e07f85b410bba41c172ae6a4dd",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement_pre_review.py": {
-    "sha256": "b69f683c4f9f75b00c4579f092e54e511479a494c1a864deaf7142ed36e625aa",
-    "reason": "Reuse the description parser with a safely opened Solo scratch file; existing runtime and inspected Git delegation apply."
+    "sha256": "6db9aa1eff6d2c1f0c2b9ade2e2d8abff99056fb2215a5a431eff89654dc4bf2",
+    "reason": "Read the Solo description through a bounded scratch-file parser; existing runtime and inspected Git delegation apply."
   },
   "executor/implement_publish.py": {
-    "sha256": "16fb4ec3962e83e305a34650569bc426bd6ee341b6aa0099704f6d5ba1147fbf",
-    "reason": "Solo verifies ancestry through inspected gitops.sh and opens a draft through the lease-bound forge."
+    "sha256": "b256cacb791a7e0ab115d2a9d010c1eedacc71d8548c6fe54e6799db44612fe5",
+    "reason": "Solo checks the observed remote head, worktree status and ancestry through inspected Git helpers before lease-bound publication."
   },
   "executor/implement_recovery.py": {
     "sha256": "5b8f160ae9475fd8f06d85912bc7fa2e3f59f48138974824cf0bea006b839c69",
@@ -156,8 +156,8 @@
     "reason": "Harden fresh clones and inspect and bind all checkout commands. Solo validates the named directory, uses file transport and writes the marker through bound Git."
   },
   "executor/prompts.py": {
-    "sha256": "916951cb75f08f9d0d728d2a0903063ab70e39b979863fa4de868ac27f054f8e",
-    "reason": "Prompt text and bounded issue evidence only; no process launch."
+    "sha256": "421aa05dab4b650da94ac277eee6232667ea0c9cc5b57be3a31b0b23b5cbb28c",
+    "reason": "Prompt text and untrusted task evidence only; no process launch."
   },
   "executor/provider_auth.py": {
     "sha256": "bcb9bce6aa52bfb2d8a313aced5fe81c7caceb22593c123dc518cff281a501d4",

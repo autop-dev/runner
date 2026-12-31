@@ -74,6 +74,7 @@ from autop_runner.executor.flowkit import clone_for
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.prompts import (
     CODING_CONTRACT,
+    MAX_EVIDENCE_BYTES,
     SPEC_DIR,
     Conventions,
     build_task_packet,
@@ -606,8 +607,12 @@ def _run(
             evidence = solo_implement_evidence(
                 json.loads(forge.issue(repo, issue, env=genv).stdout),
                 json.loads(forge.issue_comments(repo, issue, env=genv).stdout),
-            )
-        except (KeyError, TypeError, ValueError):
+            ).replace("\x00", "")
+            evidence_bytes = evidence.encode("utf-8")
+            if len(evidence_bytes) > MAX_EVIDENCE_BYTES:
+                evidence_path = spec_staging.install_task_evidence(wt, evidence_bytes)
+                evidence = f"Full task evidence file: `{evidence_path}`"
+        except (KeyError, OSError, TypeError, ValueError):
             return Outcome("failed", {"reason": "Solo task unreadable"}, retryable=True)
     if deferred:
         aenv["AUTOP_DEFER_PR"] = "1"

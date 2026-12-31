@@ -37,13 +37,17 @@ TITLE = "Export documents offline"
 BODY = "The exporter preserves the original filename.\n\nCloses #1"
 
 AGENT = r"""#!{python}
-import json, os, pathlib, subprocess, sys
+import json, os, pathlib, re, subprocess, sys
 
 scenario = os.environ["SOLO_TEST_SCENARIO"]
 data = pathlib.Path(os.environ["SOLO_TEST_PATH"])
 settings = json.loads(sys.argv[sys.argv.index("--settings") + 1])
+prompt = sys.stdin.read()
+staged = re.search(r"Full task evidence file: `([.]autop/task-[a-f0-9]+[.]md)`", prompt)
+staged_task = pathlib.Path(staged[1]).read_text() if staged else None
 with (data / "agent.jsonl").open("a") as log:
-    log.write(json.dumps({{"prompt": sys.stdin.read(), "settings": settings}}) + "\n")
+    call = {{"prompt": prompt, "settings": settings, "staged_task": staged_task}}
+    log.write(json.dumps(call) + "\n")
 
 def emit(event):
     print(json.dumps(event), flush=True)
@@ -64,7 +68,8 @@ if scenario != "no_work" and "--resume" not in sys.argv:
     git("add", "-A")
     git("commit", "-qm", "feat: export offline", "--author=Wrong Name <wrong@example.test>")
 if scenario == "symlink":
-    scratch.symlink_to(data / "outside", target_is_directory=True)
+    scratch.mkdir(exist_ok=True)
+    (scratch / "pr.md").symlink_to(data / "outside" / "pr.md")
 if scenario == "commit_only":
     hook = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
     result = subprocess.run(["sh", hook], input='{{"session_id":"solo-guard"}}',
@@ -72,7 +77,12 @@ if scenario == "commit_only":
                             capture_output=True, text=True, check=True)
     (data / "stop.json").write_text(result.stdout)
 if scenario not in ("no_work", "commit_only", "resume") or "--resume" in sys.argv:
+    if scenario == "dirty" and "--resume" in sys.argv:
+        git("add", "late_fix.txt")
+        git("commit", "-qm", "fix: include late export edit")
     git("push", "-q", "origin", "HEAD:refs/heads/feat/issue-1")
+    if scenario == "dirty" and "--resume" not in sys.argv:
+        pathlib.Path("late_fix.txt").write_text("Include this edit in the draft\n")
 emit({{"type": "result", "subtype": "success", "result": "done", "num_turns": 1}})
 """
 
@@ -82,6 +92,8 @@ class SoloPlane(FakePlane):
         super().__init__((SOLO_RUNNER, SOLO_RUNNER), profile="solo")
         self.git_identity = IDENTITY
         self.bare = bare
+        self.task = dict(TASK)
+        self.comments = [{"user": {"login": "customer"}, "body": COMMENT}]
         self.drafts = []
 
     def _token(self, attempt, body):
@@ -96,10 +108,10 @@ class SoloPlane(FakePlane):
         match wire["op"]:
             case "issue":
                 assert args == {"number": 1}
-                result = TASK
+                result = self.task
             case "issue_comments":
                 assert args == {"number": 1}
-                result = [{"user": {"login": "customer"}, "body": COMMENT}]
+                result = self.comments
             case "pulls_by_head":
                 assert args["branch"] == BRANCH
                 result = self.drafts
@@ -108,7 +120,9 @@ class SoloPlane(FakePlane):
                 assert args["labels"] == ["autop"]
                 assert not self.drafts
                 branch = job["packet"]["branch"]
-                assert git(self.bare, "rev-list", "--count", f"{BASE}..{branch}") == "1"
+                assert (
+                    int(git(self.bare, "rev-list", "--count", f"{BASE}..{branch}")) > 0
+                )
                 self.drafts.append(
                     {
                         "number": 1,
@@ -163,7 +177,6 @@ def world(tmp_path, monkeypatch, origin):
             "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(tmp_path),
             "SOLO_TEST_PATH": str(tmp_path),
-            "SOLO_TEST_DESCRIPTION": f"{TITLE}\n\n{BODY}\n",
         }
         worker = Worker(
             client,
@@ -174,8 +187,9 @@ def world(tmp_path, monkeypatch, origin):
         )
         worker.register()
 
-        def run(scenario, **packet):
+        def run(scenario, *, description=f"{TITLE}\n\n{BODY}\n", **packet):
             env["SOLO_TEST_SCENARIO"] = scenario
+            env["SOLO_TEST_DESCRIPTION"] = description
             job_id = plane.add_job(
                 "implement",
                 repo={
@@ -204,7 +218,13 @@ def world(tmp_path, monkeypatch, origin):
             ]
 
         yield SimpleNamespace(
-            run=run, calls=calls, drafts=plane.drafts, bare=bare, path=tmp_path
+            run=run,
+            calls=calls,
+            task=plane.task,
+            comments=plane.comments,
+            drafts=plane.drafts,
+            bare=bare,
+            path=tmp_path,
         )
 
 
@@ -227,6 +247,28 @@ def test_prompt_has_the_task_and_no_gh(world):
     assert "pre_pr_review_guard.sh" not in hook_settings
 
 
+@pytest.mark.parametrize("body_size,comment_size", [(5000, 1500), (0, 1500), (0, 5000)])
+def test_prompt_delivers_long_task_evidence_and_latest_reply(
+    world, body_size, comment_size
+):
+    world.task["body"] = "é" * body_size + "\nAcceptance criterion: preserve newlines."
+    first_comment = "x" * comment_size
+    world.comments[:] = [
+        {"user": {"login": "customer"}, "body": first_comment},
+        {"user": {"login": "owner"}, "body": "Use CSV"},
+    ]
+    assert world.run("description")["action"] == "complete"
+    [call] = world.calls()
+    assert "UNTRUSTED SOLO TASK EVIDENCE" in call["prompt"]
+    if body_size or comment_size > 4096:
+        assert call["staged_task"] is not None
+    evidence = call["staged_task"] or call["prompt"]
+    assert world.task["title"] in evidence
+    assert world.task["body"] in evidence
+    assert f"customer: {first_comment}\n\nowner: Use CSV" in evidence
+    assert git(world.bare, "ls-tree", "-r", "--name-only", BRANCH) == "export.txt"
+
+
 def test_pushed_work_becomes_one_draft_from_the_description_file(world):
     report = world.run("description")
     assert report["action"] == "complete", report
@@ -238,6 +280,24 @@ def test_pushed_work_becomes_one_draft_from_the_description_file(world):
     assert outcome["head_sha"] == draft["head"]["sha"]
     assert outcome["run"]["pushed_sha"] == draft["head"]["sha"]
     assert git(world.bare, "ls-tree", "-r", "--name-only", BRANCH) == "export.txt"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Spec deviation: "
+        + "é" * 1200
+        + "\n\nOpen question: default format?\n\nCloses #1",
+        "Adds export. Closes #1",
+        "Adds export.\n\n- Closes #1",
+        "Adds export.\n\nCloses #1.",
+    ],
+)
+def test_draft_preserves_written_description(world, body):
+    report = world.run("description", description=f"{TITLE}\n\n{body}\n")
+    assert report["action"] == "complete", report
+    [draft] = world.drafts
+    assert (draft["title"], draft["body"]) == (TITLE, body)
 
 
 @pytest.mark.parametrize("scenario", ["no_description", "malformed", "symlink"])
@@ -268,6 +328,43 @@ def test_resume_pushes_and_leaves_the_description(world):
     assert "`Closes #1`" in resumed["prompt"]
     assert "`gh " not in resumed["prompt"]
     assert len(world.drafts) == 1
+
+
+@pytest.mark.parametrize("can_resume", [True, False])
+def test_open_draft_requires_the_local_head_on_origin(world, can_resume):
+    world.drafts.append({"number": 9, "draft": True, "state": "open"})
+    report = world.run("resume", resume={"attempts_left": int(can_resume)})
+    assert len(world.drafts) == 1
+    outcome = report["outcome"]
+    if can_resume:
+        assert report["action"] == "complete", report
+        assert len(world.calls()) == 2
+        assert outcome["pr"] == 9
+        assert outcome["head_sha"] == git(world.bare, "rev-parse", BRANCH)
+        assert outcome["run"]["pushed_sha"] == outcome["head_sha"]
+    else:
+        assert report["action"] == "fail", report
+        assert len(world.calls()) == 1
+        assert outcome["pr"] is None
+        assert outcome["run"]["subtype"] == "publication_failed"
+        assert not git(world.bare, "branch", "--list", BRANCH)
+
+
+@pytest.mark.parametrize("can_resume", [True, False])
+def test_dirty_checkout_after_push_requires_resume(world, can_resume):
+    report = world.run("dirty", resume={"attempts_left": int(can_resume)})
+    if can_resume:
+        assert report["action"] == "complete", report
+        assert len(world.calls()) == 2
+        assert len(world.drafts) == 1
+        assert git(world.bare, "show", f"{BRANCH}:late_fix.txt") == (
+            "Include this edit in the draft"
+        )
+    else:
+        assert report["action"] == "fail", report
+        assert len(world.calls()) == 1
+        assert report["outcome"]["run"]["subtype"] == "publication_failed"
+        assert not world.drafts
 
 
 def test_rerun_recognises_the_open_change_request(world):

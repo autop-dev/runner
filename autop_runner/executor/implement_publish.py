@@ -150,13 +150,15 @@ def publish(
             wait_for_pr_index=not solo,
         )
 
-    def pushed_work():
-        if not solo:
-            return has_pushed_branch_work(wt, repo_dir, branch, genv)
+    def solo_ready(found):
         # The exact remote ref is authoritative in Solo, even without an upstream.
         sha = found.verification.observed_sha
         if not sha or sha != found.verification.expected_sha:
             return False
+        if not gitops.wt_clean(str(wt), env=genv):
+            return False
+        if found.pr is not None:
+            return True
         base_ref = f"origin/{gitops.worktree_base(wt, repo_dir, env=genv)}"
         cmd = ["git", "merge-base", "--is-ancestor", sha, base_ref]
         return gitops.sh(cmd, cwd=str(wt), env=genv).returncode == 1
@@ -167,7 +169,9 @@ def publish(
     if outcome.subtype == "implementation_blocked":
         return None, outcome
     found = inspect(outcome)
-    pr, lookup_error, auth_fault = found.pr, found.lookup_error, found.lookup_auth_fault
+    ready = solo and solo_ready(found)
+    pr = found.pr if not solo or ready else None
+    lookup_error, auth_fault = found.lookup_error, found.lookup_auth_fault
     if (
         not solo
         and pr is None
@@ -177,7 +181,7 @@ def publish(
         # A clean exit with the pause label is the ask-on-issue hand-off; a
         # resume would repeat the question before anyone could answer it.
         outcome = paused_on_question(outcome, repo, issue, conventions.question_label)
-    elif pr is None and not lookup_error and not (solo and pushed_work()):
+    elif pr is None and not lookup_error and not ready:
         resumed = resume()
         if resumed is not None:
             outcome = resumed
@@ -188,11 +192,9 @@ def publish(
                 return None, outcome
             if outcome.ok:
                 found = inspect(outcome)
-                pr, lookup_error, auth_fault = (
-                    found.pr,
-                    found.lookup_error,
-                    found.lookup_auth_fault,
-                )
+                ready = solo and solo_ready(found)
+                pr = found.pr if not solo or ready else None
+                lookup_error, auth_fault = found.lookup_error, found.lookup_auth_fault
     if pr is None:
         if outcome.subtype == "paused-on-question":
             pass
@@ -202,7 +204,11 @@ def publish(
             and issue_closed_with_marker(repo, issue, conventions.marker, genv)
         ):
             outcome = completed_no_pr(outcome, repo, issue)
-        elif outcome.ok and not lookup_error and pushed_work():
+        elif (
+            outcome.ok
+            and not lookup_error
+            and (ready if solo else has_pushed_branch_work(wt, repo_dir, branch, genv))
+        ):
             outcome = implementation_hold.guard(
                 outcome, repo, issue, genv, conventions.question_label
             )
@@ -224,10 +230,6 @@ def publish(
                 lookup_error, auth_fault = created.error, created.auth_fault
             else:
                 pr = created
-                if solo:
-                    outcome = dataclasses.replace(
-                        outcome, pushed=True, pushed_sha=found.verification.observed_sha
-                    )
         if pr is None and outcome.subtype not in {
             "completed_no_pr",
             "paused-on-question",
@@ -244,6 +246,10 @@ def publish(
                     outcome, repo, None, detail=found.reason(lookup_error)
                 )
             )
+    if solo and pr is not None:
+        outcome = dataclasses.replace(
+            outcome, pushed=True, pushed_sha=found.verification.observed_sha
+        )
     return pr, outcome
 
 

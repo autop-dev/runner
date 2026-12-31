@@ -62,6 +62,18 @@ def _remove(parent, name):
     shutil.rmtree(name, dir_fd=parent)
 
 
+def install_task_evidence(wt: pathlib.Path, evidence: bytes) -> str:
+    """Stage overflow Solo evidence in the already excluded scratch directory."""
+    # An exclusive, fresh filename avoids replacing tracked or stale content.
+    name = f"task-{secrets.token_hex(16)}.md"
+    with (
+        _directory(wt) as root,
+        _directory(".autop", parent=root, create=True) as parent,
+    ):
+        _write(parent, [name], evidence)
+    return f".autop/{name}"
+
+
 def install(wt: pathlib.Path, files: Mapping[str, bytes]) -> pathlib.Path:
     """Stage a byte set returned by validate_files; no remote reads or tokens.
 
