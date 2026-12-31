@@ -6,6 +6,7 @@ Wire format (local only): the client sends one line `token\n` or
 `push\n` is answered with the refs and repository the job's `git push` may
 write plus its runner-owned scratch root, without asking the plane.
 `push <capability>\n` serves a short-lived runner-owned preservation scope.
+`forge <JSON>\n` carries `{"op": ..., "args": {...}}` from the runner PID only.
 Anything else is closed without an answer.
 
 Refusals are remembered in-process (`Refusal`, core 0471f06/f597b8d adapted):
@@ -32,6 +33,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.client import (
     PlaneClient,
     PlaneError,
@@ -207,9 +209,14 @@ class TokenBroker:
                 return
             try:
                 conn.settimeout(5)
+                runner_forge = pid == os.getpid() and gitenv.RUNNER_PROFILE == "solo"
                 request = bytearray()
-                while len(request) < 256:
-                    chunk = conn.recv(256 - len(request))
+                while len(request) < 256 or (
+                    runner_forge and request.startswith(b"forge ")
+                ):
+                    chunk = conn.recv(
+                        256 - len(request) if len(request) < 256 else 65536
+                    )
                     if not chunk:
                         return
                     line, newline, _ = chunk.partition(b"\n")
@@ -241,6 +248,12 @@ class TokenBroker:
                         if repo
                         else {"error": "not a read repository"}
                     )
+                elif request.startswith(b"forge "):
+                    answer = (
+                        self._forge_answer(request[6:])
+                        if runner_forge
+                        else {"error": "HTTP 403: forge request refused"}
+                    )
                 else:
                     return
                 conn.settimeout(5)
@@ -249,6 +262,25 @@ class TokenBroker:
                 log.warning("token request not answered: %s", type(exc).__name__)
             except Exception:  # the server must outlive any one request
                 log.exception("token request failed")
+
+    def _forge_answer(self, payload: bytes) -> dict[str, Any]:
+        try:
+            request = json.loads(payload)
+            op, args = request["op"], request["args"]
+            if not isinstance(op, str) or not isinstance(args, dict):
+                raise ValueError("invalid forge request")
+        except (KeyError, TypeError, ValueError):
+            return {"error": "HTTP 422: invalid forge request"}
+        try:
+            return self.client.forge(self.job, op, args)
+        except StaleLease as exc:
+            self._refused(_classify(exc))
+            return {"error": "HTTP 409: stale lease"}
+        except (PlaneUnavailable, ValueError):
+            return {"error": "HTTP 503: Solo forge unavailable"}
+        except PlaneError as exc:
+            status = f"HTTP {exc.status}: " if exc.status else ""
+            return {"error": f"{status}forge request failed"}
 
     def register_session(self, sid: int) -> None:
         """Allow requests from one agent process tree while its root runs."""
@@ -393,6 +425,11 @@ def request_token(
     """Client side, used by the git helper and the gh wrapper."""
     line = f"token {repo}\n".encode() if repo else b"token\n"
     return _request(socket_path, line, timeout)
+
+
+def request_forge(socket_path: str, op: str, args: dict[str, Any]) -> dict[str, Any]:
+    line = json.dumps({"op": op, "args": args}).encode()
+    return _request(socket_path, b"forge " + line + b"\n", CLIENT_TIMEOUT)
 
 
 def request_push_refs(

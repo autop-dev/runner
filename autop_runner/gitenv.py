@@ -485,12 +485,14 @@ def _validate_git_dir(common_dir: pathlib.Path, git_dir: pathlib.Path) -> None:
         raise ValueError("invalid HEAD")
 
 
-def _inspect_repository(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+def _inspect_repository(
+    path: pathlib.Path, *, explicit_git_dir: bool = False
+) -> tuple[pathlib.Path, pathlib.Path]:
     """Return the exact metadata inspected, never rediscover it after checking."""
     try:
-        # Only checkout roots are supported. Without .git, Git could discover
-        # an ancestor or bare repository whose configuration we never inspected.
-        common_dir, git_dir = _git_dirs(path)
+        # Inspect checkout metadata or the exact Git directory registered
+        # with the Solo forge. Neither case uses Git's discovery fallback.
+        common_dir, git_dir = (path, path) if explicit_git_dir else _git_dirs(path)
         common_dir = common_dir.resolve(strict=True)
         git_dir = git_dir.resolve(strict=True)
         for config_path in (common_dir / "config", git_dir / "config.worktree"):
@@ -601,6 +603,18 @@ def _refuse_populated_submodules(path: pathlib.Path, env: dict[str, str]) -> Non
                         raise UnsafeRepositoryConfig("populated submodule")
     except (OSError, ValueError, subprocess.SubprocessError):
         raise UnsafeRepositoryConfig(INSPECTION_FAILED) from None
+
+
+def runner_forge_env(
+    path: pathlib.Path, base: Mapping[str, str] | None
+) -> dict[str, str]:
+    """Inspect and bind read-only commands on the plane's explicit Git directory."""
+    common_dir, git_dir = _inspect_repository(path, explicit_git_dir=True)
+    env = runner_git_env(base)
+    env.update(
+        GIT_DIR=str(git_dir), GIT_COMMON_DIR=str(common_dir), GIT_NO_LAZY_FETCH="1"
+    )
+    return env
 
 
 def identity(job: Mapping[str, Any]) -> tuple[str, str] | None:

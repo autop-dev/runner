@@ -236,12 +236,16 @@
     "reason": "Trusted mise version/installation commands in isolated toolchain configuration; no job-checkout Git launcher."
   },
   "forge/calls.py": {
-    "sha256": "d422c3876d668da3e86d89b7e563cccbbe30b6807068fb9f5b15972e95cd1a56",
-    "reason": "GitHub CLI reads and publication writes delegate to the existing gitops.sh process boundary; no Git command or independent launcher."
+    "sha256": "e8f35425e746501d383c58a63f6304b6a64388a08684156bdeb97ce9501b4ca8",
+    "reason": "Cloud GitHub CLI calls delegate to gitops.sh. Solo dispatch selects a local forge operation or returns a named failure before launch."
+  },
+  "forge/solo.py": {
+    "sha256": "741f37ea8fe58b52381c95af1f84761923655cf3a8ebfb4a873cfa5f27d36e13",
+    "reason": "Solo bare Git reads use inspected and bound forge metadata. No lazy fetching, object replacement, external diff commands or text converters."
   },
   "gitenv.py": {
-    "sha256": "a99c5a5a45ca244c2f8de40718d4f531db0f2b0ef19ed506febd962d53ed8cb4",
-    "reason": "Hardened explicit-file config reads and inspected submodule index reads. The startup profile selects transport and permits only the exact inert marker key in solo."
+    "sha256": "ac5a45a07c9e7a3f97a6a1eaadb01096d66571d7d9da687594cfb05d71f2f6d5",
+    "reason": "Hardened explicit-file config reads and inspected submodule index reads. The startup profile selects transport and permits only the exact inert marker key in solo. Solo forge reads bind the inspected explicit Git directory."
   },
   "hooks/pre_pr_review_guard.sh": {
     "sha256": "9599a6c5da38ad04938eb6cd69ef91b5ca60e973b4aa89bc87eeaa26ebd4fb8f",
