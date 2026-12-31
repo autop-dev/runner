@@ -58,6 +58,7 @@ from autop_runner.executor import (
     runtime_prep,
     spec_inputs,
 )
+from autop_runner.executor import review_completion as rc
 from autop_runner.executor import review_coverage as rcov
 from autop_runner.executor import review_diff as rd
 from autop_runner.executor import review_preflight as rp
@@ -100,6 +101,7 @@ from autop_runner.executor.review_checkout import (
     HeadMoved,
     head_checkout,
 )
+from autop_runner.executor.review_task import solo_conversation
 from autop_runner.executor.routing import (
     AgentConfig,
     FlowRoute,
@@ -257,14 +259,21 @@ def fix_continuation(
             f"{cfg.provider} cannot enforce a one-turn continuation",
             subtype="spawn_failed",
         )
+    solo = ctx.settings.profile == "solo"
+    decline = (
+        f"or write the complete decline declaration to `{rc.REPLY_FILE}` now."
+        if solo
+        else "or post the complete decline declaration now."
+    )
     prompt = with_contract(
         "Your pre-review repair did not reach a valid terminal outcome because "
         f"{why}. This is ONE final continuation turn: do not start unrelated work, "
         "promise future work, or leave a gate running. Finish and push the repair, "
-        "or post the complete decline declaration now.\n\n"
-        + fix_outcome_contract(ctx.conventions, ctx.pr, ctx.repo, ctx.branch)
+        f"{decline}\n\n"
+        + fix_outcome_contract(ctx.conventions, ctx.pr, ctx.repo, ctx.branch, solo=solo)
         + conflict_note(wt, ctx.repo_dir, ctx.branch, ctx.env)
-        + f"\n\nBLOCKING findings:\n{blockers}",
+        + f"\n\nBLOCKING findings:\n{blockers}"
+        + (solo_conversation(ctx.repo, ctx.pr, ctx.env) if solo else ""),
         ctx.append,
     )
 
@@ -350,6 +359,11 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
     completion_before = rw.review_completion_snapshot(
         repo, pr, env=env, coder_bot=ctx.coder_bot, conventions=ctx.conventions
     )
+    solo = ctx.settings.profile == "solo"
+    findings = f"\n\nBLOCKING findings:\n{blockers}"
+    if solo:
+        findings += solo_conversation(repo, pr, env)
+    contract = fix_outcome_contract(ctx.conventions, pr, repo, branch, solo=solo)
     prompt = with_contract(
         f"A second-model pre-review of your DRAFT PR #{pr} (branch `{branch}`) in {repo} "
         "found the BLOCKING items below. Address EXACTLY these: fix each — with a test when "
@@ -357,10 +371,10 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
         "No refactoring beyond them. Run every gate in the foreground, then push to "
         f"`{branch}`. Do not end this run while a gate is still running or promise to resume "
         "later.\n\n"
-        + fix_outcome_contract(ctx.conventions, pr, repo, branch)
+        + contract
         + spec_note
         + conflict_note(wt, ctx.repo_dir, branch, env)
-        + f"\n\nBLOCKING findings:\n{blockers}",
+        + findings,
         ctx.append,
     )
 
@@ -399,8 +413,10 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
             ctx.settings,
         )
 
-    def observed_outcome(value) -> tuple[RunOutcome, str]:
+    def observed_outcome(run) -> tuple[RunOutcome, str]:
         """Add remote push proof to one checked repair result."""
+        reply_ready = solo and rc.clear_solo_reply(wt)
+        value = run()
         value = value if isinstance(value, RunOutcome) else RunOutcome(*value)
         # The runner pushes a changed repair itself and proves it (b4c1b5d);
         # never for a cancelled run or an aborted job.
@@ -421,6 +437,23 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
             return value, gitops.head_sha(wt, env=env)
         value = checked_outcome(value)
         observed_sha = gitops.head_sha(wt, env=env)
+        if (
+            reply_ready
+            and (value.ok or value.exhausted)
+            and completion_before is not None
+            and completion_before[0] == (getattr(wt, "source_sha", "") or before_sha)
+            and before_sha
+            and observed_sha == before_sha
+        ):
+            rc.post_solo_reply(
+                wt,
+                repo,
+                pr,
+                env,
+                completion_before[0],
+                [ctx.conventions.marker, ctx.conventions.review_complete, "DECLINE:"],
+                cancelled=lambda: _cancelled(ctx) or value.subtype == "cancelled",
+            )
         # Non-Claude runtimes emit no vcs_state_changed event, and a runtime
         # can push then time out before reporting it: the remote PR ref is the
         # checkpoint either way.
@@ -433,7 +466,7 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
     completion_after = None
     try:
         with gitops.busy(wt):
-            outcome, after_sha = observed_outcome(run_repair(prompt))
+            outcome, after_sha = observed_outcome(lambda: run_repair(prompt))
             if outcome.subtype in {"gate_timeout", "phase_stall"} and not _cancelled(
                 ctx
             ):
@@ -448,13 +481,13 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
                     "the named hung test and bounded output instead of blindly rerunning "
                     "the full suite.\n\n"
                     f"Previous gate diagnostic:\n{diagnostic}\n\n"
-                    + fix_outcome_contract(ctx.conventions, pr, repo, branch)
+                    + contract
                     + spec_note
                     + conflict_note(wt, ctx.repo_dir, branch, env)
-                    + f"\n\nBLOCKING findings:\n{blockers}",
+                    + findings,
                     ctx.append,
                 )
-                outcome, after_sha = observed_outcome(run_repair(retry_prompt))
+                outcome, after_sha = observed_outcome(lambda: run_repair(retry_prompt))
             completion_after = (
                 rw.review_completion_snapshot(
                     repo,
@@ -479,7 +512,7 @@ def pre_review_fix(ctx: RepairContext, blockers: str) -> PreReviewFixOutcome:
                         last_action="pre-review repair incomplete — one-turn continuation"
                     )
                 outcome, after_sha = observed_outcome(
-                    fix_continuation(ctx, blockers, why, wt)
+                    lambda: fix_continuation(ctx, blockers, why, wt)
                 )
                 # The continuation may have posted a new complete table: never
                 # reuse the first round's partial snapshot as its proof.
@@ -904,6 +937,7 @@ def make_pre_review_executor(
     base_env: Mapping[str, str] | None = None,
 ):
     def execute(session: LeaseSession) -> Outcome:
+        solo = settings.profile == "solo"
         job, packet = session.job, session.packet
         # Runner-first rollout still receives pre-37 packets with a cheap tier.
         # Pre-review uses the full tier and its fallbacks (spec 101 FR-005).
@@ -1042,6 +1076,7 @@ def make_pre_review_executor(
                                                         checkout.sha,
                                                         checkout.path,
                                                         spec_dir,
+                                                        solo=solo,
                                                     ),
                                                     append=(
                                                         packet.get("prompt_append")

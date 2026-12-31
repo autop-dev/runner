@@ -146,7 +146,9 @@ def test_context_builds_from_title_body_and_diff(solo):
     env, _, push, _, _ = solo
     push()
     context = review_diff.build_context(REPO, PR, env=env)
-    assert context.startswith(f"PR #{PR} in {REPO}\n\nChange title\n\nFull description")
+    assert context.startswith(
+        f"Change request #{PR} in {REPO}\n\nChange title\n\nFull description"
+    )
     assert "\n=== DIFF ===\ndiff --git a/story.txt b/story.txt\n" in context
     assert context.endswith("\n+pushed update\n")
 
