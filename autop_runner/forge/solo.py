@@ -275,6 +275,43 @@ def open_pr_number_for_head(repo, owner, branch, env=None, sh=None):
     return _project(name, record, lambda rows: str(rows[0]["number"]) if rows else "")
 
 
+def create_draft_pr(repo, head, base, title, body, labels=None, env=None, sh=None):
+    if not _in_scope(repo, env):
+        return result("create_draft_pr", stderr=_OUTSIDE_SCOPE)
+    # The plane binds the head to the job's branch and always creates a draft.
+    if (live := broker.for_env(env)) is not None:
+        if head != (live.job.get("packet") or {}).get("branch"):
+            return result(
+                "create_draft_pr", stderr="HTTP 403: head outside Solo job scope"
+            )
+        base = base or (live.job.get("repo") or {}).get("default_branch")
+    record = plane(
+        env,
+        "open_pull",
+        title=title,
+        body=body,
+        base=base or "",
+        labels=labels.split(",") if labels else [],
+    )
+    # The broker reports stale-lease conflicts separately. Never retry those
+    # as duplicate drafts.
+    if record.stderr == "HTTP 409: forge request failed":
+        return result(
+            "create_draft_pr", stderr="HTTP 409: a change request already exists"
+        )
+    return _project(
+        "create_draft_pr",
+        record,
+        lambda row: f"local/{repo.split('/')[-1]}/pull/{row['number']}",
+    )
+
+
+def comment_pr(repo, pr, body, env=None, sh=None):
+    if not _in_scope(repo, env):
+        return result("comment_pr", stderr=_OUTSIDE_SCOPE)
+    return plane(env, "comment", number=pr, body=body)
+
+
 OPS = {
     "compare_diff": compare_diff,
     "branch_ref": branch_ref,
@@ -293,11 +330,7 @@ OPS = {
     "api_get": api_get,
     "pr_heads_for_branch": pr_heads_for_branch,
     "open_pr_number_for_head": open_pr_number_for_head,
+    "create_draft_pr": create_draft_pr,
+    "comment_pr": comment_pr,
 }
-UNAVAILABLE = frozenset(
-    {
-        "comment_pr",
-        "create_draft_pr",
-        "issue_comments_page100",
-    }
-)
+UNAVAILABLE = frozenset({"issue_comments_page100"})

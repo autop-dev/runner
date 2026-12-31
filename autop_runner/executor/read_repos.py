@@ -415,6 +415,7 @@ def job_context(
         on_stale=session.lose,
         read_repos=repositories(packet),
         push_refs=push_refs,
+        **({"lease_lost": session.lost} if gitenv.RUNNER_PROFILE == "solo" else {}),
     ) as broker:
         env = job_env(broker, base_env)
         with ExitStack() as stack:

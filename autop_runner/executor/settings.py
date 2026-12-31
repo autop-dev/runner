@@ -60,6 +60,11 @@ DEFAULT_DISALLOWED_TOOLS = (
     "Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin main:*),"
     + ",".join(_DEFERRED_COMPLETION_DENIALS)
 )
+SOLO_GH_DENIAL = "Bash(gh:*)"
+
+
+def solo_allowed_tools(tools: str) -> str:
+    return ",".join(tool for tool in tools.split(",") if not tool.startswith("Bash(gh"))
 
 
 def _int(env: Mapping[str, str], name: str, default: int, minimum: int = 0) -> int:
