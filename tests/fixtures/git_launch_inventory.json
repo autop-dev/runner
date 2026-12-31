@@ -32,7 +32,7 @@
     "reason": "Non-Git process ancestry probe: /bin/ps."
   },
   "executor/address_review.py": {
-    "sha256": "961996b83170f4c0f2980888ec213ecb547947315e57e6fc5ec04df670aa8652",
+    "sha256": "d50819cbd3e1d8b18da4ae2f447a81e549be355798436daef406bff990c7895a",
     "reason": "Solo revision reads conversation and head through the forge adapter, uses inspected scratch-path checks, and posts through the lease-bound broker. Agent launches and continuation keep their runtime and Git boundaries."
   },
   "executor/agentprobe.py": {

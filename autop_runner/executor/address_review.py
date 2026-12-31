@@ -530,7 +530,11 @@ def _run(session, settings, repo, repo_dir, genv, read_checkouts) -> Outcome:
                 break
             if (
                 reply_ready
-                and (outcome.ok or outcome.subtype == "completion_missing")
+                and (
+                    outcome.ok
+                    or outcome.exhausted
+                    or outcome.subtype == "completion_missing"
+                )
                 and completion_before is not None
                 and completion_before[0] == sha
                 and run_start_sha

@@ -251,6 +251,38 @@ def test_no_change_reply_file_is_posted_and_accepted(flows, subtype):
     assert flows.operations[-1] == "issue_comments"
 
 
+def test_solo_continuation_posts_no_change_reply_after_turn_exhaustion(
+    flows, monkeypatch
+):
+    def initial_run(_route, _wt, prompt, *, sink, **kwargs):
+        flows.prompts.append(prompt)
+        sink.update(
+            provider_attempts=[{"tier": "full", "runtime": "claude"}],
+            session_id="review-session",
+            final_provider="claude",
+        )
+        return RunOutcome(True, "Done", turns=3, returncode=0)
+
+    def resumed_run(wt, prompt, *, max_turns, extra_args, **kwargs):
+        assert max_turns == 1
+        assert extra_args == ["--resume", "review-session"]
+        assert ".autop/reply.md" in prompt
+        _write_reply(wt, NO_CHANGE)
+        return RunOutcome(False, "", subtype="error_max_turns", turns=1, returncode=0)
+
+    monkeypatch.setattr(revise, "run_flow_agent", initial_run)
+    monkeypatch.setattr(completion, "run_agent", resumed_run)
+
+    outcome = _revise(flows)
+
+    assert len(flows.prompts) == 1
+    assert outcome.state == "succeeded"
+    assert outcome.detail["consumed"] is True
+    assert outcome.detail["completion"] == {"effect": "reply", "reply_id": "43"}
+    assert flows.posted == [NO_CHANGE]
+    assert not (flows.worktree / completion.REPLY_FILE).exists()
+
+
 def test_repair_decline_file_reports_declined(flows):
     flows.agent = lambda wt: _write_reply(wt, DECLINE)
     report = _repair(flows)
