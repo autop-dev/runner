@@ -48,6 +48,8 @@ ref and fetches it from that directory through `gitops.sh` under the clone
 lock. Setup and authoring use the verified control clone in solo. Project
 audit and read-repository checkouts refuse in solo because the envelope
 supplies one directory.
+If the solo clone is missing, review and built-in pre-review return the
+effect-free abandonment before any checkout Git or reviewer runs.
 
 Spec 106 US6 sets the profile from `RuntimeSettings` at runner startup.
 `runner_git_env` keeps the cloud HTTPS/SSH allowlist and selects file-only

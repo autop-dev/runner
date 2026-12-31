@@ -95,6 +95,7 @@ from autop_runner.executor.review import (
     stage_review_spec,
 )
 from autop_runner.executor.review_checkout import (
+    CheckoutAbandoned,
     CheckoutFailed,
     HeadMoved,
     head_checkout,
@@ -1126,6 +1127,8 @@ def make_pre_review_executor(
                                             builtin_findings = str(
                                                 selected.get("findings") or ""
                                             )
+                        except CheckoutAbandoned as exc:
+                            return without_review(exc.outcome)
                         except HeadMoved:
                             engine_reason = "PR head moved during built-in checkout"
                         except CheckoutFailed as exc:

@@ -86,8 +86,9 @@ def clone_for(
     hold a same-named repo of another owner. Resolved per job, not cached,
     so a clone the plane prepared after startup is found without a restart.
 
-    A solo job also checks the clone against the directory in its envelope.
-    Refusals are effect-free."""
+    A missing clone hands the job back. A solo job with a clone fails if
+    the origin does not match the directory in its envelope. Refusals are
+    effect-free."""
     repository = session.job.get("repo") or {}
     repo = repository.get("full_name") or ""
     if not repo:
@@ -97,8 +98,6 @@ def clone_for(
         reason = f"no clone of {repo} on this runner"
         repo_dir = config.clone_of(repo)
     if repo_dir is None or not (repo_dir / ".git").exists():
-        if gitenv.RUNNER_PROFILE == "solo":
-            return repo, None, Outcome("failed", {"error": reason}, effect_free=True)
         return repo, None, Outcome("abandoned", {"reason": reason}, effect_free=True)
     if gitenv.RUNNER_PROFILE == "solo":
         try:

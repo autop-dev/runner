@@ -80,7 +80,7 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/flowkit.py": {
-    "sha256": "6381d9a02ac33aee0cb92cae0e9ba430460b70da8b0b9f233b34420436bb8063",
+    "sha256": "3ef5d0cd1765e6b51c2352b21b8258b2027c5b2edbd834bd7852a91358f1b6a0",
     "reason": "Solo origin verification reads the clone's origin through inspected gitops.sh and compares it to the job's local Git directory."
   },
   "executor/gatedecl.py": {
@@ -136,7 +136,7 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "298901377d9d0fd49e902f4b4c0817a96db1c7d3d345a1ce8d07808d73438e71",
+    "sha256": "227f0a63530486eb1638d49109c0384f97bfa98b164a6b48a0722eee105934ed",
     "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation and verdict-aware per-chunk resolved-recap classification add no process launch. Provider version probes drop solo forge routing data."
   },
   "executor/pre_review_builtin.py": {
@@ -192,11 +192,11 @@
     "reason": "Provider analyst app-server/version launch; audit Git callbacks execute separately via hardened AuditTools."
   },
   "executor/review.py": {
-    "sha256": "96a0e620580a3109a1a337b73778f7282b193407c416d1c98a470669e2a3a6c0",
+    "sha256": "6f5f0c365829f32229df9ac82fa576c1fd5e015f2dbb16f9853737616686f506",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/review_checkout.py": {
-    "sha256": "592b41fd8fa09d57e2f81b27bc0857d93cf163031122ae859358b0710d77f95e",
+    "sha256": "ff1268ffa65df701e46539aa7718522ce71d7e5feb82dc5ef4321d792e271f5e",
     "reason": "Head and base fetches run under the clone lock through inspected gitops.sh. Solo checks the origin and branch ref, then fetches from the plane-named directory."
   },
   "executor/review_preflight.py": {

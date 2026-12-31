@@ -14,7 +14,7 @@ from autop_runner.executor import flowkit, gitops
 from autop_runner.executor.prepare import CLONE_TIMEOUT, READ_TIMEOUT
 from autop_runner.forge.host import review_head_ref
 from autop_runner.redact import redact_text
-from autop_runner.worker import LeaseSession
+from autop_runner.worker import LeaseSession, Outcome
 
 
 @dataclasses.dataclass(frozen=True)
@@ -25,6 +25,14 @@ class HeadCheckout:
 
 class HeadMoved(RuntimeError):
     """The packet head is no longer reachable after fetching the origin."""
+
+
+class CheckoutAbandoned(RuntimeError):
+    """The runner lost the local clone needed for a solo review."""
+
+    def __init__(self, outcome: Outcome):
+        self.outcome = outcome
+        super().__init__(outcome.detail["reason"])
 
 
 class CheckoutFailed(RuntimeError):
@@ -125,6 +133,8 @@ def head_checkout(
     if solo:
         _, clone, refused = flowkit.clone_for(config, session)
         if refused is not None:
+            if refused.state == "abandoned":
+                raise CheckoutAbandoned(refused)
             raise CheckoutFailed("origin check", refused.detail["error"])
         remote = session.job["repo"]["git_dir"]
         branch = str(session.packet["pr"].get("branch") or "")

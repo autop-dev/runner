@@ -2,13 +2,14 @@
 
 import os
 import subprocess
+from dataclasses import replace
 
 import pytest
 
 from autop_runner import cli, gitenv
 from autop_runner.client import PlaneClient
 from autop_runner.config import RunnerConfig
-from autop_runner.executor import audit, authoring, implement, review, setup
+from autop_runner.executor import audit, authoring, implement, pre_review, review, setup
 from autop_runner.executor.prepare import make_prepare_repo_executor
 from autop_runner.executor.review_checkout import head_checkout
 from autop_runner.executor.settings import RuntimeSettings
@@ -139,6 +140,54 @@ def review_session(solo, head, branch=BRANCH):
 
 def unexpected_reviewer(*args, **kwargs):
     pytest.fail("reviewer started before checkout verification")
+
+
+@pytest.mark.parametrize(
+    ("make_executor", "reason"),
+    [
+        (review.make_pr_review_executor, f"no clone of {REPO} on this runner"),
+        (implement.make_implement_executor, f"no clone of {REPO} on this runner"),
+        (setup.make_setup_executor, setup.NOT_PREPARED),
+        (authoring.make_authoring_executor, authoring.NOT_PREPARED),
+    ],
+)
+def test_removed_clone_abandons_after_reporting_ready(
+    solo, prepared, origin, monkeypatch, make_executor, reason
+):
+    config, settings, _ = solo
+    assert cli.report(config)["repos_ready"] == [REPO]
+    prepared.rename(config.repos_dir.parent / "removed")
+    session = review_session(solo, git(origin[1], "rev-parse", "HEAD"))
+    monkeypatch.setattr(review, "make_reviewer", unexpected_reviewer)
+
+    outcome = make_executor(config, settings)(session)
+
+    assert outcome.state == "abandoned" and outcome.effect_free
+    assert outcome.detail["reason"] == reason
+
+
+def test_pre_review_abandons_if_clone_disappears_before_checkout(
+    solo, prepared, origin, monkeypatch
+):
+    config, settings, _ = solo
+    session = review_session(solo, git(origin[1], "rev-parse", "HEAD"))
+    session.packet["route"]["flow"] = "pre_review"
+    session.packet["fix_route"] = session.packet["route"]
+
+    def remove_clone(*args):
+        prepared.rename(config.repos_dir.parent / "removed")
+
+    monkeypatch.setattr(pre_review.credential_check, "preflight", remove_clone)
+    monkeypatch.setattr(pre_review, "compute_pre_review", unexpected_reviewer)
+    execute = pre_review.make_pre_review_executor(
+        config, replace(settings, pre_review_builtin=True)
+    )
+
+    outcome = execute(session)
+
+    assert outcome.state == "abandoned" and outcome.effect_free
+    assert outcome.detail["reason"] == f"no clone of {REPO} on this runner"
+    assert "engine" in outcome.detail["pre_review"]
 
 
 @pytest.mark.parametrize(
