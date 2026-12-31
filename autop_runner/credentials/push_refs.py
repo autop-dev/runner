@@ -50,8 +50,10 @@ ref, repository and dry-run resolution checks.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from autop_runner import gitenv
 from autop_runner.forge.host import push_url
 
 # `git push`'s options (builtin/push.c), exact spellings only. A valued one
@@ -70,6 +72,15 @@ _NEGATABLE |= {"--recurse-submodules"}
 _SHORT_FLAGS = set("vqdnfu46")
 
 
+def _local_path(url: str) -> str:
+    if url.startswith("file://"):
+        parsed = urlsplit(url)
+        if parsed.netloc or parsed.query or parsed.fragment:
+            return ""
+        url = unquote(parsed.path)
+    return url if os.path.isabs(url) else ""
+
+
 def inside_scratch(urls: list[str], scratch: str) -> bool:
     """Whether every push URL is a local path within `scratch` by real path."""
     if not urls or not scratch:
@@ -80,23 +91,8 @@ def inside_scratch(urls: list[str], scratch: str) -> bool:
     root = os.path.abspath(scratch)
     for url in urls:
         try:
-            if url.startswith("file://"):
-                parsed = urlsplit(url)
-                if (
-                    parsed.scheme != "file"
-                    or parsed.netloc
-                    or parsed.query
-                    or parsed.fragment
-                ):
-                    return False
-                path = unquote(parsed.path)
-            elif url.startswith("file:"):
-                return False
-            else:
-                path = url
-            if not os.path.isabs(path):
-                return False
-            if os.path.commonpath((root, os.path.realpath(path))) != root:
+            path = _local_path(url)
+            if not path or os.path.commonpath((root, os.path.realpath(path))) != root:
                 return False
         except (OSError, ValueError):
             return False
@@ -223,8 +219,17 @@ def repository(args: list[str]) -> str | None:
 
 def repo_refused(remote: str | None, urls: list[str] | None, repo: str) -> str | None:
     """The one-line refusal when the push to `remote` (whose push URLs git
-    resolved to `urls`, None when it is no configured remote) could reach a
-    repository other than `repo` (`owner/name`), else None."""
+    resolved to `urls`) could reach a repository other than `repo`, else None."""
+    if os.path.isabs(repo):
+        try:
+            if urls and all(
+                gitenv.local_git_directory(_local_path(url)) == Path(repo)
+                for url in urls
+            ):
+                return None
+        except (OSError, ValueError):
+            pass
+        return f"autop: this job may push only to its Solo Git directory ({repo})\n"
     want = push_url(repo).lower()
     if (
         remote
@@ -279,6 +284,14 @@ def dry_run(args: list[str]) -> list[str] | None:
     end = read[1]
     ours = ["--dry-run", "--porcelain", "--no-quiet", "--no-verify"]
     return [*args[:end], *ours, *args[end:]]
+
+
+def local_receive_pack(args: list[str]) -> list[str]:
+    """Use the built-in receive program for a pinned local transport."""
+    read = _read(args)
+    assert read is not None  # The ref fence has already parsed these arguments.
+    end = read[1]
+    return [*args[:end], "--receive-pack=git-receive-pack", *args[end:]]
 
 
 def resolved_refused(porcelain: str, allowed: str) -> str | None:

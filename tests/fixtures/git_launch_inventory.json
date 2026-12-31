@@ -8,16 +8,20 @@
     "reason": "Origin and local marker reads share inspection and binding for the exact checkout. Solo discovery uses the marker only for an absolute local origin."
   },
   "credentials/env.py": {
-    "sha256": "ce69f05d0a8aa3bc68ffc863a948e651c1f9da53fab4dbad9b81597bc7d61849",
-    "reason": "Runner --exec-path probe hardened; generated Git shims inherit runner binding or exempt agent environment, with the same shared credential URL. Agent environments discard solo forge routing data."
+    "sha256": "21d8de1c2c710fa1a3b06afb890785aea96f25474fdc2bc83fab6576c23c3905",
+    "reason": "The hardened exec-path probe and mixed-account Git shim keep their call boundaries. Solo drops forge routing data from the agent, clears credential helpers and installs the refusing gh script."
+  },
+  "credentials/gh_refuse.py": {
+    "sha256": "44099a06a9cad2f862b9cd55ca983a8cce1db7db4b8ae8a847617f25ca2341ab",
+    "reason": "Generated Solo shell shim prints a refusal and exits without launching gh or Git."
   },
   "credentials/gh_wrapper.py": {
     "sha256": "d1bb3e3056753ebae8e608cf14b1d34d4879936c7d0386927a75a3bd686fa2f9",
     "reason": "GitHub CLI shim; execs gh, never Git."
   },
   "credentials/git_wrapper.py": {
-    "sha256": "0fc4b9c6b91bdb42021e49ea57e76783e52b8336c8ca04f57d3d4ae5d5840e42",
-    "reason": "Mixed-account Git shim: all subprocess/exec sites inherit inspected runner environment or exempt agent environment."
+    "sha256": "e4e3c393d778469f6c8f56e2ed76b175bc23226e027c4616902b4408079e7436",
+    "reason": "Mixed-account Git shim uses the existing Git launch sites. Solo push resolves and checks the local destination and task ref, restricts Git to file transport and rechecks the broker before execution."
   },
   "credentials/peer.py": {
     "sha256": "c1467859bfde96426bc332cf3060c0101f31ab443352f11d1249ab06c8ff1f1b",
@@ -72,8 +76,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/external.py": {
-    "sha256": "18dcd6ce509c52b9924d52047b6c54b9004fb174a1910b1443bf6f9ebbc37b9e",
-    "reason": "Generated Git/gh guards are agent-only; native Codex review uses supported config overrides enforcing read-only mode and disabled approvals after route args, within the unchanged supervised provider boundary and guarded PATH (R071), not runner Git."
+    "sha256": "20213ef3775e96a4359abffdc6988ba149cdd695d9e1507a30b4750f26e11f81",
+    "reason": "Generated Git and gh guards apply to agent commands. Solo gh refuses before delegation. Native Codex review retains read-only isolation and disabled approvals (R071)."
   },
   "executor/fixes.py": {
     "sha256": "804073dbf001e76f3cff2846ed4b9c6f87bc71cf3112c059c657db702226055e",
@@ -172,8 +176,8 @@
     "reason": "Agent-only external Git guard URL probes; spec exempts agent Git."
   },
   "executor/read_repos.py": {
-    "sha256": "5c0ac6887da02d7c684283f062f5162a1958bc2a305b6f097a7fa5d46fd25514",
-    "reason": "Read-repository Git uses the inspected and bound _run callback. Solo refuses entries before any secondary checkout."
+    "sha256": "2fe6cf6fff06a8c8d59e0ed35589c6e544b01934528b7d7f2ba1177b928cc288",
+    "reason": "Read-repository Git uses the inspected and bound _run callback. Solo refuses secondary checkouts and passes lease-loss state to the push broker."
   },
   "executor/reap.py": {
     "sha256": "0d5fe8b11dcec40ddfce94b2880f58b29927904afb707bef9db29476b83fac03",
@@ -212,8 +216,8 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/runtime.py": {
-    "sha256": "55ae6aeed1219f85623e6fdf55f605b442526b8a76ccd63660fc5191465e61f9",
-    "reason": "Provider/agent execution uses account isolation; Codex native review is an explicitly promptless provider mode and runner checkout inspection still occurs after agent exit. Solo forge routing data is dropped before provider preparation."
+    "sha256": "26f2c3a7fa445138f63a0d5c41e2fc3617d3c65059b6c5c5b2eeba518cf7b30b",
+    "reason": "Provider and agent execution uses account isolation. Native Codex review is promptless and runner checkout inspection occurs after agent exit. Solo removes forge routing data before provider preparation and denies gh in Claude tool policy."
   },
   "executor/runtime_prep.py": {
     "sha256": "f61eb4d2eba134aed71648649a109e19a864fdb0116954240184877e1c767345",
@@ -240,8 +244,8 @@
     "reason": "Cloud GitHub CLI calls delegate to gitops.sh. Solo dispatch selects a local forge operation or returns a named failure before launch."
   },
   "forge/solo.py": {
-    "sha256": "844bbc4b6a7b09206842ccde2c527fe84bcce98b3025961359a4da985c935e15",
-    "reason": "Solo live heads and PR diffs reuse inspected bare Git reads. Exact branch refs resolve to commits for diffs with lazy fetching, object replacement, external diff commands and text conversion disabled."
+    "sha256": "ef765d9352fe727c756e2a60c34a2d3fc7acc868905d33a43ebd881e8a08d00b",
+    "reason": "Live heads and PR diffs use inspected bare Git with lazy fetching, object replacement, external diff and text conversion disabled. Solo writes use the runner-only lease-bound plane route."
   },
   "gitenv.py": {
     "sha256": "ac5a45a07c9e7a3f97a6a1eaadb01096d66571d7d9da687594cfb05d71f2f6d5",

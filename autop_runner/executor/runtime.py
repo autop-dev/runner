@@ -58,7 +58,11 @@ from autop_runner.executor.runtime_prep import (
     tool_output_env,
     watch_cancel,
 )
-from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.executor.settings import (
+    SOLO_GH_DENIAL,
+    RuntimeSettings,
+    solo_allowed_tools,
+)
 from autop_runner.executor.telemetry import (
     EventSink,
     review_stream_text,
@@ -328,6 +332,13 @@ def run_agent(
         else settings.job_timeout_seconds
     )
     disallowed_tools = disallowed_tools or settings.disallowed_tools
+    if gitenv.RUNNER_PROFILE == "solo":
+        if allowed_tools:
+            allowed_tools = solo_allowed_tools(allowed_tools)
+        if SOLO_GH_DENIAL not in disallowed_tools.split(","):
+            disallowed_tools = ",".join(
+                filter(None, (disallowed_tools, SOLO_GH_DENIAL))
+            )
     provider = (provider or "claude").strip().lower()
     if (not prompt or not prompt.strip()) and not codex_review_base:
         return RunOutcome(False, "empty agent prompt", subtype="spawn_failed")

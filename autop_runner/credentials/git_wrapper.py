@@ -754,7 +754,7 @@ _NO_ALLOWANCE = (
 )
 
 
-def _allowances() -> tuple[list[str], str, str, bool] | None:
+def _allowances(scope: str | None = None) -> tuple[list[str], str, str, bool] | None:
     """Each push allowance in force, `AUTOP_PUSH_REFS` and the job broker's,
     which the agent cannot unset or replace (spec 042 S6.2, #203), and the
     broker's one repository ("" for any), scratch root ("" for none), and
@@ -765,20 +765,17 @@ def _allowances() -> tuple[list[str], str, str, bool] | None:
     allowed, repo, scratch = [environment], "", ""
     qualify = False
     socket_path = os.environ.get("AUTOP_TOKEN_SOCKET")
+    if scope is None:
+        scope = os.environ.get("AUTOP_RUNNER_PUSH_SCOPE", "")
     if socket_path:
         try:
             refs, repo, scratch, broker_shorthand = request_push_refs(
-                socket_path, scope=os.environ.get("AUTOP_RUNNER_PUSH_SCOPE", "")
+                socket_path, scope=scope
             )
         except (OSError, ValueError):
             return None
         allowed.append(refs)
-        qualify = bool(
-            refs
-            and broker_shorthand
-            and not environment
-            and not os.environ.get("AUTOP_RUNNER_PUSH_SCOPE")
-        )
+        qualify = bool(refs and broker_shorthand and not environment and not scope)
     return [refs for refs in allowed if refs], repo, scratch, qualify
 
 
@@ -917,7 +914,7 @@ def main() -> None:
         allowance = _allowances()
         # A runner-only preservation capability authorizes this wrapper, not
         # the real git process or repository-controlled pre-push hooks.
-        os.environ.pop("AUTOP_RUNNER_PUSH_SCOPE", None)
+        scope = os.environ.pop("AUTOP_RUNNER_PUSH_SCOPE", "")
         if allowance is None:
             deny(_NO_ALLOWANCE)
         allowed, repo, scratch, qualify = allowance
@@ -948,12 +945,19 @@ def main() -> None:
             refused = push_refs.refused(push_args, refs)
             if refused:
                 deny(refused)
+        local = os.path.isabs(repo)
         if repo:
             remote = push_refs.repository(push_args)
             urls = _push_urls(real, out[:i], remote)
+            if local and urls is None:
+                urls = _literal_push_urls(real, out[:i], remote)
             refused = push_refs.repo_refused(remote, urls, repo)
             if refused:
                 deny(refused)
+            if local:
+                os.environ["GIT_ALLOW_PROTOCOL"] = "file"
+                push_args = push_refs.local_receive_pack(push_args)
+                out = [*out[: i + 1], *push_args]
         if pin_push:  # after the caller's own `-c`s: the last one wins
             pins = ["-c", "push.followTags=false", "-c", "push.recurseSubmodules=no"]
             args = [*out[:i], *pins, *out[i:]]
@@ -985,6 +989,8 @@ def main() -> None:
                     append_refusal("credential-git", "git push", refused)
                     sys.stderr.write(err + refused)
                     sys.exit(1)
+        if local and _allowances(scope) != allowance:
+            deny(_NO_ALLOWANCE)
         os.execv(real, [real, *args])
     start = baseline(git)
     paths = _paths(git)

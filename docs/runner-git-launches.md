@@ -73,6 +73,14 @@ at startup or when it detects a mismatch during refresh.
 | `executor/runtime.py`, `runtime_prep.py:popen_registered_session`, `external.py`, `retro_codex.py`, `agentprobe.py` | Provider processes and their own children are agent execution. Claude effort, the Codex `max` clamp and native `codex review --base` mode only alter provider argv/environment; they add no runner Git launch. The native review runs without prompt transport, keeps the read-only sandbox and command guards, and captures plain stdout inside the existing supervised process boundary. Codex's audit tool callbacks execute separately in the runner host and therefore use the hardened audit entry point above. |
 | `executor/pre_review.py:_provider_cli_version`, `executor/pre_review_builtin.py:run_builtin`, `run_codex_builtin` | The bounded `<configured provider> --version` probe and Claude/Codex built-in review turns are agent execution through the existing runtime boundary. They inherit the job environment, use agent isolation, and never read or re-project provider credentials. Built-in turns run only in the detached checkout prepared by `review_checkout`; Claude adds the review guard and Codex uses the read-only sandbox plus guarded PATH. Runner Git still delegates to inspected `gitops`/`read_repos` entry points. Refused jobs attach engine metadata without launching a provider. |
 
+Spec 106 US10 gives the four Solo job kinds a broker-held Git directory and
+branch allowance. The Git shim checks every resolved push destination
+before the dry run, restricts the transport to file, and checks the broker
+again before execution. The job environment and the Codex/Gemini PATH
+guard install the refusing script from `credentials/gh_refuse.py`. Claude
+also receives the explicit `gh` denial. Draft creation and comments go
+through the runner-only lease-bound forge channel.
+
 ## Other subprocess and shell surfaces
 
 The pre-review's handling of resolved prior findings (atc#71) only reads and

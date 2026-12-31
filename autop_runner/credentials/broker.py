@@ -88,6 +88,7 @@ class TokenBroker:
         read_repos: frozenset[str] = frozenset(),
         push_scratch: bool = False,
         isolation: Isolation | None = None,
+        lease_lost: threading.Event | None = None,
     ):
         self.isolation = isolation or current()
         self.audit_repo = audit_repo
@@ -103,6 +104,18 @@ class TokenBroker:
         self.push_refs = push_refs
         # The one repository such a push may reach (spec 042 FR-038).
         self.push_repo = push_repo
+        self._lease_lost = lease_lost
+        self._solo_push = gitenv.RUNNER_PROFILE == "solo" and self.job_kind in {
+            "implement",
+            "pre_review",
+            "pr_review",
+            "address_review",
+        }
+        if self._solo_push:
+            directory = gitenv.local_git_directory(
+                (job.get("repo") or {}).get("git_dir")
+            )
+            self.push_repo = str(directory) if directory is not None else ""
         self.read_repos = frozenset(read_repos)
         self._read_repos = {repo.casefold(): repo for repo in self.read_repos}
         # A stale-lease refusal ends the job the way a lost heartbeat does
@@ -128,7 +141,7 @@ class TokenBroker:
         # Only the scratch child may be group-writable.
         os.chmod(self.dir, 0o2750 if self.isolation.separate else 0o700)
         self.scratch = ""
-        if push_scratch:
+        if push_scratch and not self._solo_push:
             scratch = self.dir / "tmp"
             scratch.mkdir(mode=0o2770 if self.isolation.separate else 0o700)
             os.chmod(scratch, 0o2770 if self.isolation.separate else 0o700)
@@ -238,6 +251,11 @@ class TokenBroker:
                             self.push_refs and self.gh_mode != "authoring"
                         ),
                     }
+                    if self._solo_push and (
+                        not (self.push_repo and answer["push_refs"])
+                        or (self._lease_lost is not None and self._lease_lost.is_set())
+                    ):
+                        answer = {"error": "no current Solo push allowance"}
                 elif request == b"token":
                     answer = self._answer()
                 elif request.startswith(b"token "):
@@ -436,7 +454,8 @@ def request_push_refs(
     socket_path: str, timeout: float = 30, scope: str = ""
 ) -> tuple[str, str, str, bool]:
     """The refs the broker lets this job's `git push` write and the
-    `owner/name` it may write them to ("" for any), plus its scratch root
+    repository it may write them to (an `owner/name`, a Solo Git directory,
+    or "" for any), plus its scratch root
     ("" for none) and whether this broker explicitly permits job-branch push
     shorthand. Raises OSError or ValueError when the broker gives no such
     answer."""
