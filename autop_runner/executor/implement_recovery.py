@@ -34,6 +34,7 @@ from autop_runner.executor import (
 )
 from autop_runner.executor import review_worktree as rw
 from autop_runner.executor.outcome import RunOutcome, timeout_elapsed_seconds
+from autop_runner.executor.prompts import SOLO_IMPLEMENT_DESCRIPTION
 from autop_runner.executor.routing import (
     AgentConfig,
     allowed_tools,
@@ -467,15 +468,24 @@ def resume_implement_session(
     budget.used += 1
     if sink is not None:
         sink.update(last_action="resuming unpublished implement work")
+    solo = settings.profile == "solo"
     prompt = (
         f"Your implement run for issue #{issue} in {repo} ended without publishing. "
         "Finish the existing work now: confirm the repository gates, commit the "
-        f"current branch `{branch}`, push it, and open one DRAFT PR "
-        f"(`gh pr create --draft --label {label} --base "
-        f"{gitops.worktree_base(wt, repo_dir, env=git_env if git_env is not None else env)}`) "
-        "against its assigned base "
-        f"with `Closes #{issue}`; the receiver marks it ready. "
-        "Do not wait on background work; poll it to completion in this run. "
+        f"current branch `{branch}`"
+        + (
+            " with the configured Git identity and no co-author trailer, then push it "
+            "and set its upstream. "
+            + SOLO_IMPLEMENT_DESCRIPTION.replace("#<issue>", f"#{issue}")
+            + " "
+            if solo
+            else ", push it, and open one DRAFT PR "
+            f"(`gh pr create --draft --label {label} --base "
+            f"{gitops.worktree_base(wt, repo_dir, env=git_env if git_env is not None else env)}`) "
+            "against its assigned base "
+            f"with `Closes #{issue}`; the receiver marks it ready. "
+        )
+        + "Do not wait on background work; poll it to completion in this run. "
         "Do not merge or alter unrelated code."
     )
     resume_start_sha = gitops.head_sha(wt, env=env)
@@ -508,7 +518,7 @@ def resume_implement_session(
     outcome = implementation_hold.guard(
         outcome, repo, issue, git_env if git_env is not None else env
     )
-    if outcome.subtype == "implementation_blocked":
+    if solo or outcome.subtype == "implementation_blocked":
         return outcome
     # The runner's own push of the resumed work (b4c1b5d), never after a
     # cancel or a lost lease.

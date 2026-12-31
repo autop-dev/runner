@@ -2304,3 +2304,18 @@ clone. The marker alone can survive a change to the origin. A solo project
 audit or read-repository checkout needs a plane-named directory for each clone,
 so those paths refuse under this story's single-directory envelope. Setup and
 authoring use the verified control clone and omit secondary clones in solo.
+
+### 2026-12-31 — Solo implement hands publication to the runner (spec 106 US11)
+
+- The agent reads the task and conversation in the evidence block. It records
+  assumptions in `DECISIONS.md` and puts spec deviations, open questions, and
+  external prerequisites in the draft description. Issue comments, human-task filing,
+  dependency and label edits, and an operator reply channel are outside US11.
+  The runner still checks existing holds before publishing.
+- The runner opens a draft after proving that the task branch already contains
+  the agent's finished commit. Solo skips the cloud receiver's automatic
+  push, timeout draft and preservation push so an unpushed run cannot become
+  published work. The local checkout remains available for recovery.
+- The description parser uses the existing size limits and checks for the
+  assigned task's closing line. For missing or invalid scratch input the
+  runner uses the task title and a plain closing line.

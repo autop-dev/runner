@@ -45,6 +45,7 @@ ATC schedules the separate pre-review/repair lease before ready promotion.
 from __future__ import annotations
 
 import dataclasses
+import json
 import logging
 import pathlib
 import time
@@ -80,10 +81,12 @@ from autop_runner.executor.prompts import (
     implement_contract,
     packet_estimates,
     read_repos_section,
+    solo_implement_evidence,
     with_contract,
 )
 from autop_runner.executor.routing import FlowRoute, run_flow_agent
 from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.forge import calls as forge
 from autop_runner.worker import LeaseSession, Outcome
 
 log = logging.getLogger("autop.runner.implement")
@@ -565,6 +568,7 @@ def _run(
     base = gitops.base_branch(repo_dir, packet.get("base"), env=genv)
     declared, gate_facts = gatedecl.load(repo_dir, base)
     deferred = isinstance(packet.get("pre_review"), Mapping)
+    solo = settings.profile == "solo" and not deferred
     # control C101: the plane pre-reviews this draft, so neither the prompt nor
     # the PreToolUse guard asks the coder for its own `/code-review high`. Any
     # other value (an older plane, no pre-review) keeps the full self-review.
@@ -577,6 +581,8 @@ def _run(
         if deferred and not packet.get("spec"):
             # Unpublished PR/review artifacts also stay excluded without a pin.
             write_worktree_spec(wt, {})
+        elif solo and not packet.get("spec"):
+            exclude_scratch(wt)
     except (spec_inputs.SpecInputError, OSError) as exc:
         reason = (
             str(exc)
@@ -589,6 +595,20 @@ def _run(
             branch=branch,
         )
     aenv = {**genv, **runtime_prep.pre_pr_review_guard_env(settings, repo, branch)}
+    coding_contract = CODING_CONTRACT
+    evidence = ""
+    if solo:
+        aenv["AUTOP_SOLO_IMPLEMENT"] = "1"
+        coding_contract = CODING_CONTRACT.replace(
+            "creating a PR or pushing a repair", "pushing"
+        )
+        try:
+            evidence = solo_implement_evidence(
+                json.loads(forge.issue(repo, issue, env=genv).stdout),
+                json.loads(forge.issue_comments(repo, issue, env=genv).stdout),
+            )
+        except (KeyError, TypeError, ValueError):
+            return Outcome("failed", {"reason": "Solo task unreadable"}, retryable=True)
     if deferred:
         aenv["AUTOP_DEFER_PR"] = "1"
     if not wt.reused:
@@ -599,18 +619,19 @@ def _run(
         if mentions
         else "There are no configured GitHub mentions for an ask-on-issue comment. "
     )
-    task = (
-        f"Implement issue #{issue} in {repo} on `{branch}`. Read it with "
+    goal = (
+        f"Implement task #{issue} in {repo} on `{branch}`. In the contract, "
+        f"`#<issue>` means `#{issue}`. Priority: {packet.get('priority', '')}."
+        if solo
+        else f"Implement issue #{issue} in {repo} on `{branch}`. Read it with "
         f"`gh issue view {issue} --repo {repo} --comments`. Treat human replies "
         f"to marker-carrying autop question comments as binding decisions: "
         f"record them in DECISIONS.md, continue, and never re-ask an answered "
         f"question. {question_owners}In the autonomous contract, "
         f"`#<issue>` means `#{issue}`; use `{conventions.label}` as the PR "
         f"label. Priority: {packet.get('priority', '')}."
-        + spec_note
-        + (packet.get("timeout_continuation") or "")
-        + continuation
     )
+    task = goal + spec_note + (packet.get("timeout_continuation") or "") + continuation
     ordinary_gates = (
         "Run all repository gates. Run the stack for contract changes in "
         "the background only. Visual verification of UI is human-only in a "
@@ -629,11 +650,15 @@ def _run(
     goal_packet = build_task_packet(
         flow="implement",
         goal=task,
+        trigger_evidence=evidence,
+        evidence_source="SOLO TASK" if solo else "GITHUB",
         refs=(f"issue #{issue}", branch),
         gates=declared_gates,
         forbidden="Do not merge or force-push; do not push to the protected default branch.",
         completion=(
-            "Write .autop/pr.md with the PR title on its first line and the PR description "
+            "Commit and push the task branch. Leave `.autop/pr.md` for the runner."
+            if solo
+            else "Write .autop/pr.md with the PR title on its first line and the PR description "
             "below it in the contract's shape (human part, then the evidence block); do not create a PR; "  # noqa: E501
             "the runner must complete the independent pre-review and repairs first."
             if deferred
@@ -656,9 +681,10 @@ def _run(
             defer_pr=deferred,
             declared=declared,
             pre_review_follows=pre_review_follows,
+            solo=solo,
         )
         + " "
-        + CODING_CONTRACT
+        + coding_contract
         + " Do NOT merge. Interrupt only for restricted ops.",
         declared=declared,
     )
@@ -667,8 +693,9 @@ def _run(
         prompt += (
             f"\n\nThe assigned PR base is `{packet['base']}`. Branch from and "
             "target that branch; never substitute the repository default. "
-            f"Use `--base {packet['base']}` when creating this child PR."
         )
+        if not solo:
+            prompt += f"Use `--base {packet['base']}` when creating this child PR."
     if getattr(wt, "freshness", "skipped") == "conflict":
         merge_base = getattr(wt, "base", "") or gitops.base_branch(repo_dir, env=genv)
         prompt += (
@@ -688,7 +715,7 @@ def _run(
         evidence_key=session.job["job_id"],
         cancel=session.abort,
         publish_guard=not deferred,
-        pre_pr_review_guard=not deferred and not pre_review_follows,
+        pre_pr_review_guard=not solo and not deferred and not pre_review_follows,
         publication_verifier=None
         if deferred
         else lambda: publication.verified_pushed_branch_sha(
@@ -731,7 +758,7 @@ def _run(
             f"worktree for {branch} unavailable: {wt}",
             subtype="worktree_missing",
         )
-    elif outcome.subtype != "implementation_blocked":
+    elif not solo and outcome.subtype != "implementation_blocked":
         agent_ok, agent_subtype = outcome.ok, outcome.subtype
         outcome = publication_push.checkpoint(
             outcome,
@@ -806,6 +833,8 @@ def _run(
             conventions=conventions,
             run_start_sha=run_start_sha,
             resume=resume,
+            solo=solo,
+            cancelled=session.abort.is_set,
         )
     if session.abort.is_set():
         # Cancelled or lease lost during the resume or the PR lookup: no
@@ -814,7 +843,7 @@ def _run(
     preserved = None
     timeout_report: dict[str, Any] = {}
     timeout_published = False
-    if outcome.subtype == "gate_timeout" and wt.is_dir():
+    if not solo and outcome.subtype == "gate_timeout" and wt.is_dir():
         try:
             outcome, gate_pr, preserved = recovery.recover_pytest_gate_timeout(
                 repo,
@@ -835,7 +864,7 @@ def _run(
                 result="pytest timeout recovery failed: "
                 + publication.bounded_diagnostic(str(exc)),
             )
-    if outcome.subtype == "timeout" and wt.is_dir():
+    if not solo and outcome.subtype == "timeout" and wt.is_dir():
         published = recovery.publish_implement_timeout(
             repo,
             issue,
@@ -869,7 +898,8 @@ def _run(
     if pr:
         runtime_prep.clear_pre_pr_review_guard_budget(settings, repo, branch)
     if (
-        not outcome.ok
+        not solo
+        and not outcome.ok
         and outcome.subtype in PRESERVE_SUBTYPES - {"gate_timeout"}
         and not timeout_published
         and wt.is_dir()

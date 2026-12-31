@@ -80,6 +80,11 @@ if GIT_INDEX_FILE="$snap_index" git -C "$dir" add -A >/dev/null 2>&1; then
 fi
 rm -f "$snap_index"
 
+completion="Open the PR (draft is the expected state for implement) with the required label, or — if there is genuinely nothing to publish — say so explicitly and stop again."
+if [ "${AUTOP_SOLO_IMPLEMENT:-}" = "1" ]; then
+    completion="Write .autop/pr.md for the runner to publish after verifying the push."
+fi
+
 reason="STOP BLOCKED — this run still holds unpublished work and headless runs do not resume.
 
 Uncommitted files: $(printf '%s\n' "$dirty" | grep -c . 2>/dev/null || printf '0')
@@ -90,7 +95,7 @@ Ending now destroys it: this worktree is disposable, and any command you left ru
 Finish it in THIS run:
   1. If a gate is still running, poll it to completion with BashOutput now. Do not wait on a notification.
   2. Commit the work on this branch and push it.
-  3. Open the PR (draft is the expected state for implement) with the required label, or — if there is genuinely nothing to publish — say so explicitly and stop again.
+  3. $completion
 
 NEVER satisfy this check by destroying work. Do not rm, git checkout --, git restore, git stash, git reset, or clean anything to make the tree look clean. A file you did not create is not yours to delete: commit it. If you believe the change is genuinely unwanted, say so in your final message and stop — do not delete it.
 
@@ -102,6 +107,8 @@ This guard allows the stop after ${MAX_BLOCKS} attempts so the job can complete 
 # than risk emitting invalid JSON, which the runtime would treat as no decision.
 if command -v python3 >/dev/null 2>&1; then
     REASON="$reason" python3 -c 'import json,os;print(json.dumps({"decision":"block","reason":os.environ["REASON"]}))'
+elif [ "${AUTOP_SOLO_IMPLEMENT:-}" = "1" ]; then
+    printf '{"decision":"block","reason":"STOP BLOCKED - unpublished work remains. Finish the gates, commit, push, and write .autop/pr.md."}\n'
 else
     printf '{"decision":"block","reason":"STOP BLOCKED - unpublished work remains. Poll any background gate to completion, commit, push, and open the PR in this run."}\n'
 fi
