@@ -236,8 +236,8 @@
     "reason": "Cloud GitHub CLI calls delegate to gitops.sh. Solo dispatch selects a local forge operation or returns a named failure before launch."
   },
   "forge/solo.py": {
-    "sha256": "741f37ea8fe58b52381c95af1f84761923655cf3a8ebfb4a873cfa5f27d36e13",
-    "reason": "Solo bare Git reads use inspected and bound forge metadata. No lazy fetching, object replacement, external diff commands or text converters."
+    "sha256": "844bbc4b6a7b09206842ccde2c527fe84bcce98b3025961359a4da985c935e15",
+    "reason": "Solo live heads and PR diffs reuse inspected bare Git reads. Exact branch refs resolve to commits for diffs with lazy fetching, object replacement, external diff commands and text conversion disabled."
   },
   "gitenv.py": {
     "sha256": "14c6f4bb7371d4ed7101f647ed441b7ec24a7ad53c682f1d1820852b2fe77c8d",
