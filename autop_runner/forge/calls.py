@@ -6,12 +6,14 @@ from collections.abc import Callable
 from typing import Any
 
 from autop_runner.executor import gitops
+from autop_runner.forge.dispatch import local as _local
 
 
 def _run(argv: list[str], *, env=None, sh: Callable[..., Any] | None = None):
     return (sh or gitops.sh)(argv, env=env)
 
 
+@_local
 def pr_head_oid(repo: str, pr: int, env=None, sh=None):
     return _run(
         [
@@ -31,6 +33,7 @@ def pr_head_oid(repo: str, pr: int, env=None, sh=None):
     )
 
 
+@_local
 def pr_title_body(repo: str, pr: int, env=None, sh=None):
     return _run(
         [
@@ -50,6 +53,7 @@ def pr_title_body(repo: str, pr: int, env=None, sh=None):
     )
 
 
+@_local
 def pr_diff(repo: str, pr: int, env=None, sh=None):
     return _run(
         ["gh", "pr", "diff", str(pr), "--repo", repo],
@@ -58,6 +62,7 @@ def pr_diff(repo: str, pr: int, env=None, sh=None):
     )
 
 
+@_local
 def compare_diff(repo: str, start: str, end: str, env=None, sh=None):
     return _run(
         [
@@ -72,6 +77,7 @@ def compare_diff(repo: str, start: str, end: str, env=None, sh=None):
     )
 
 
+@_local
 def pr_base_ref(repo: str, pr: int, env=None, sh=None):
     return _run(
         [
@@ -91,6 +97,7 @@ def pr_base_ref(repo: str, pr: int, env=None, sh=None):
     )
 
 
+@_local
 def pr_head_and_comments(repo: str, pr: int, env=None, sh=None):
     return _run(
         [
@@ -108,6 +115,7 @@ def pr_head_and_comments(repo: str, pr: int, env=None, sh=None):
     )
 
 
+@_local
 def pr_review_comments(repo: str, pr: int, env=None, sh=None):
     return _run(
         [
@@ -122,6 +130,7 @@ def pr_review_comments(repo: str, pr: int, env=None, sh=None):
     )
 
 
+@_local
 def issue_labels(repo: str, issue: int, env=None, sh=None):
     return _run(
         [
@@ -141,6 +150,7 @@ def issue_labels(repo: str, issue: int, env=None, sh=None):
     )
 
 
+@_local
 def issue(repo: str, issue: int, env=None, sh=None):
     return _run(
         ["gh", "api", f"repos/{repo}/issues/{issue}"],
@@ -149,6 +159,7 @@ def issue(repo: str, issue: int, env=None, sh=None):
     )
 
 
+@_local
 def issue_comments(repo: str, issue: int, env=None, sh=None):
     return _run(
         [
@@ -163,6 +174,7 @@ def issue_comments(repo: str, issue: int, env=None, sh=None):
     )
 
 
+@_local
 def api_get(path: str, paginate: bool = False, env=None, sh=None):
     argv = ["gh", "api", path]
     if paginate:
@@ -170,6 +182,7 @@ def api_get(path: str, paginate: bool = False, env=None, sh=None):
     return _run(argv, env=env, sh=sh)
 
 
+@_local
 def issue_comments_page100(repo: str, issue: int, env=None, sh=None):
     return _run(
         [
@@ -184,6 +197,7 @@ def issue_comments_page100(repo: str, issue: int, env=None, sh=None):
     )
 
 
+@_local
 def pr_heads_for_branch(repo: str, branch: str, state: str, env=None, sh=None):
     return _run(
         [
@@ -206,6 +220,7 @@ def pr_heads_for_branch(repo: str, branch: str, state: str, env=None, sh=None):
     )
 
 
+@_local
 def open_pr_number_for_head(repo: str, owner: str, branch: str, env=None, sh=None):
     return _run(
         [
@@ -228,6 +243,7 @@ def open_pr_number_for_head(repo: str, owner: str, branch: str, env=None, sh=Non
     )
 
 
+@_local
 def pull(repo: str, pr: int, env=None, sh=None):
     return _run(
         ["gh", "api", f"repos/{repo}/pulls/{pr}"],
@@ -236,6 +252,7 @@ def pull(repo: str, pr: int, env=None, sh=None):
     )
 
 
+@_local
 def create_draft_pr(
     repo: str,
     head: str,
@@ -268,6 +285,7 @@ def create_draft_pr(
     )
 
 
+@_local
 def issue_title(repo: str, issue: int, env=None, sh=None):
     return _run(
         [
@@ -287,6 +305,7 @@ def issue_title(repo: str, issue: int, env=None, sh=None):
     )
 
 
+@_local
 def comment_pr(repo: str, pr: int, body: str, env=None, sh=None):
     return _run(
         ["gh", "pr", "comment", str(pr), "--repo", repo, "--body", body],
@@ -295,6 +314,7 @@ def comment_pr(repo: str, pr: int, body: str, env=None, sh=None):
     )
 
 
+@_local
 def branch_ref(repo: str, branch: str, env=None, sh=None):
     return _run(
         [
@@ -311,6 +331,7 @@ def branch_ref(repo: str, branch: str, env=None, sh=None):
     )
 
 
+@_local
 def pull_get(repo: str, pr: int, env=None, sh=None):
     return _run(
         ["gh", "api", f"repos/{repo}/pulls/{pr}", "--method", "GET"],

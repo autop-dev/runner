@@ -11,6 +11,7 @@ command, never for a new runner entry point.
 | Launch site | Inspection and hardening |
 | --- | --- |
 | `executor/gitops.py:sh` | All executor reads, fetches, worktree operations, preservation, commits, publication and reaping pass through `runner_repository_env`. Resolve omitted cwd and successive `-C` paths; refuse other global arguments that could replace binding or command-scope policy. Absolute Git executable paths receive the same check. |
+| `forge/solo.py:_git` | Solo commit diffs and branch lookups use the explicit Git directory from the job envelope. `runner_forge_env` applies the existing config allowlist and binds the inspected metadata with `GIT_DIR` and `GIT_COMMON_DIR`. Git runs in bare mode with lazy fetch and object replacement disabled. Diffs disable external commands and text conversion. |
 | `config.py:_origin_name` | Inspect and bind the exact `-C` checkout; unsafe discovery candidates are skipped. `git_read_env` alone is not inspection and does not launch a process. |
 | `executor/prepare.py:_subprocess_run` | Existing-checkout commands inspect and bind cwd. A fresh clone has no repository to inspect and receives `runner_git_env`; it is cloned into a new temporary sibling, then inspected before subsequent Git. |
 | `executor/read_repos.py:_run` | Inspect and bind cwd for every read-repository fetch, reference check, worktree addition/removal and sweep. Audit checkout preparation uses the inspected `prepare._subprocess_run` callback. |
@@ -105,12 +106,11 @@ are not runner Git launchers on writable job checkouts.
 Other inventoried process wrappers invoke Docker, service managers, package
 installers, provider login/status, `ps`, `id`, signals, or `gh` API/issue
 operations. Setup container probe scripts only test filesystem access.
-`forge/calls.py` owns the executor's `gh` argument lists and delegates their
-launch to the existing `gitops.sh` process boundary. Its review, issue and
-publication reads, draft-PR creation and repair-note comment preserve their
-caller-owned environment and add no Git command, credential handling or
-independent process launcher. Publication and remote proof retain their
-existing retry, parsing and failure-classification logic around those calls.
+`forge/calls.py` owns the executor's cloud `gh` argument lists and delegates
+their launch to the existing `gitops.sh` process boundary. Its decorators
+route Solo operations to the local entry point above or return a named
+failure before any process starts. Publication and remote proof continue to
+classify the subprocess-shaped results at their existing call sites.
 Service/Compose templates start the runner or agent; they contain no Git
 launch. `testdb.py` runs fixed `docker inspect/run/start/exec` argv for the
 direct-host test PostgreSQL (control C99), and the compose template can add
