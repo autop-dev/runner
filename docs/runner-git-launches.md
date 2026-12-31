@@ -81,6 +81,13 @@ guard install the refusing script from `credentials/gh_refuse.py`. Claude
 also receives the explicit `gh` denial. Draft creation and comments go
 through the runner-only lease-bound forge channel.
 
+Spec 106 US11 reads the implement task through that channel and publishes a
+draft after proving the agent-pushed head. Its ancestry and status checks use
+`gitops.sh` in the inspected implement worktree. The status check for draft
+publication omits Git-ignored entries. Solo skips receiver pushes,
+including during resume and timeout recovery. The Stop hook gives Solo
+completion instructions with the same agent-owned Git commands.
+
 Spec 106 US12 reads conversations through the existing Solo forge adapter
 and uses the inspected `ci_verdict.tracked` Git read for the reply scratch
 path. The runner checks the live head through `forge/solo.py:_git` before a

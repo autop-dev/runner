@@ -211,8 +211,10 @@ def runner_generated_untracked(path: str) -> bool:
     )
 
 
-def wt_status_entries(wt_path: str, env: dict | None = None) -> list[str] | None:
-    """The complete, unfiltered NUL-delimited porcelain listing (None = unknown)."""
+def wt_status_entries(
+    wt_path: str, env: dict | None = None, *, include_ignored: bool = True
+) -> list[str] | None:
+    """The NUL-delimited porcelain listing (None = unknown)."""
     p = sh(
         [
             "git",
@@ -220,7 +222,7 @@ def wt_status_entries(wt_path: str, env: dict | None = None) -> list[str] | None
             "--porcelain=v1",
             "-z",
             "--untracked-files=all",
-            "--ignored=matching",
+            *(["--ignored=matching"] if include_ignored else []),
             "--ignore-submodules=none",
         ],
         cwd=wt_path,
@@ -231,9 +233,11 @@ def wt_status_entries(wt_path: str, env: dict | None = None) -> list[str] | None
     return [entry for entry in p.stdout.split("\0") if entry]
 
 
-def wt_clean(wt_path: str, env: dict | None = None) -> bool:
-    """Only known generated untracked/ignored paths count as clean."""
-    entries = wt_status_entries(wt_path, env=env)
+def wt_clean(
+    wt_path: str, env: dict | None = None, *, include_ignored: bool = True
+) -> bool:
+    """Check for pending changes, allowing known runner scratch paths."""
+    entries = wt_status_entries(wt_path, env=env, include_ignored=include_ignored)
     if entries is None:
         return False
     for entry in entries:

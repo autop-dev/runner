@@ -118,6 +118,8 @@ def publish(
     conventions,
     run_start_sha,
     resume,
+    solo=False,
+    cancelled=lambda: False,
 ) -> tuple[int | None, RunOutcome]:
     """After a successful run: find its PR, or the healthy non-PR endings, or
     one resume of the same session, or a recovery draft, else a publication
@@ -131,7 +133,8 @@ def publish(
         # no second lookup that could disagree with it (5e418e2).
         known = (
             int(current.pr)
-            if current.publication_verifier_attempted
+            if not solo
+            and current.publication_verifier_attempted
             and current.publication_pr_state == "present"
             and str(current.pr).isdigit()
             else None
@@ -142,9 +145,23 @@ def publish(
             wt,
             pre_run_sha=run_start_sha,
             env=genv,
-            verification=proof,
+            verification=None if solo else proof,
             known_pr=known,
+            wait_for_pr_index=not solo,
         )
+
+    def solo_ready(found):
+        # The exact remote ref is authoritative in Solo, even without an upstream.
+        sha = found.verification.observed_sha
+        if not sha or sha != found.verification.expected_sha:
+            return False
+        if not gitops.wt_clean(str(wt), env=genv, include_ignored=False):
+            return False
+        if found.pr is not None:
+            return True
+        base_ref = f"origin/{gitops.worktree_base(wt, repo_dir, env=genv)}"
+        cmd = ["git", "merge-base", "--is-ancestor", sha, base_ref]
+        return gitops.sh(cmd, cwd=str(wt), env=genv).returncode == 1
 
     outcome = implementation_hold.guard(
         outcome, repo, issue, genv, conventions.question_label
@@ -152,16 +169,19 @@ def publish(
     if outcome.subtype == "implementation_blocked":
         return None, outcome
     found = inspect(outcome)
-    pr, lookup_error, auth_fault = found.pr, found.lookup_error, found.lookup_auth_fault
+    ready = solo and solo_ready(found)
+    pr = found.pr if not solo or ready else None
+    lookup_error, auth_fault = found.lookup_error, found.lookup_auth_fault
     if (
-        pr is None
+        not solo
+        and pr is None
         and not lookup_error
         and conventions.question_label in (issue_labels(repo, issue, genv) or set())
     ):
         # A clean exit with the pause label is the ask-on-issue hand-off; a
         # resume would repeat the question before anyone could answer it.
         outcome = paused_on_question(outcome, repo, issue, conventions.question_label)
-    elif pr is None and not lookup_error:
+    elif pr is None and not lookup_error and not ready:
         resumed = resume()
         if resumed is not None:
             outcome = resumed
@@ -172,27 +192,30 @@ def publish(
                 return None, outcome
             if outcome.ok:
                 found = inspect(outcome)
-                pr, lookup_error, auth_fault = (
-                    found.pr,
-                    found.lookup_error,
-                    found.lookup_auth_fault,
-                )
+                ready = solo and solo_ready(found)
+                pr = found.pr if not solo or ready else None
+                lookup_error, auth_fault = found.lookup_error, found.lookup_auth_fault
     if pr is None:
         if outcome.subtype == "paused-on-question":
             pass
-        elif not lookup_error and issue_closed_with_marker(
-            repo, issue, conventions.marker, genv
+        elif (
+            not solo
+            and not lookup_error
+            and issue_closed_with_marker(repo, issue, conventions.marker, genv)
         ):
             outcome = completed_no_pr(outcome, repo, issue)
         elif (
             outcome.ok
             and not lookup_error
-            and has_pushed_branch_work(wt, repo_dir, branch, genv)
+            and (ready if solo else has_pushed_branch_work(wt, repo_dir, branch, genv))
         ):
             outcome = implementation_hold.guard(
                 outcome, repo, issue, genv, conventions.question_label
             )
             if outcome.subtype == "implementation_blocked":
+                return None, outcome
+            description = _solo_description(wt, repo, issue, genv) if solo else {}
+            if solo and cancelled():
                 return None, outcome
             created = publication.create_draft_pr(
                 repo,
@@ -201,6 +224,7 @@ def publish(
                 env=genv,
                 base=gitops.base_branch(repo_dir, packet.get("base"), env=genv),
                 label=conventions.label,
+                **description,
             )
             if isinstance(created, publication.PRLookupFailure):
                 lookup_error, auth_fault = created.error, created.auth_fault
@@ -222,4 +246,19 @@ def publish(
                     outcome, repo, None, detail=found.reason(lookup_error)
                 )
             )
+    if solo and pr is not None:
+        outcome = dataclasses.replace(
+            outcome, pushed=True, pushed_sha=found.verification.observed_sha
+        )
     return pr, outcome
+
+
+def _solo_description(wt, repo, issue, env):
+    from autop_runner.executor.implement_pre_review import pr_description
+
+    try:
+        title, body = pr_description(wt, issue, solo=True)
+    except (OSError, ValueError):
+        title = publication.standard_pr_title(repo, issue, env=env)
+        body = f"Closes #{issue}"
+    return {"title": title, "body": body}

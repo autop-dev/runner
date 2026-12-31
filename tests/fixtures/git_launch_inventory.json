@@ -92,7 +92,7 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/gitops.py": {
-    "sha256": "9cbda06e13b65b1205e7da14e564d390df4e78c99a5efb12fa172b8cb59280f9",
+    "sha256": "d4d9c6fbeaf842b2a0837d58a2569d7c49c8b9a75415ef5658636c500403d835",
     "reason": "Runner Git: inspect/bind effective cwd including -C; refuse unsupported global options."
   },
   "executor/human_followups.py": {
@@ -100,24 +100,24 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement.py": {
-    "sha256": "164e111bac2aa25c5480e3db16b192a6e2e10f84d8299016137128388ff11a6f",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "71d3425ef3d9ec2909d761ddff9260d0e2746b0eef133699e52e6607b502a261",
+    "reason": "Implement orchestration stages overflow Solo evidence and uses lease-bound forge reads; existing Git and agent launch boundaries apply."
   },
   "executor/implement_credential_recovery.py": {
     "sha256": "a392d6e00e613c0c04fd0c0b3fe29c217d2fa3e07f85b410bba41c172ae6a4dd",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement_pre_review.py": {
-    "sha256": "d24a6799509b8a49ba69e3194e0bd6f2298fabf087950f58d23c64ebeccad384",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "6db9aa1eff6d2c1f0c2b9ade2e2d8abff99056fb2215a5a431eff89654dc4bf2",
+    "reason": "Read the Solo description through a bounded scratch-file parser; existing runtime and inspected Git delegation apply."
   },
   "executor/implement_publish.py": {
-    "sha256": "dd8ef5ec9f16782bdd4cc426fe7e63a7cd785ebce6488ca30313fa47551a4850",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "83c8f3ccb9b2c9a33431055288612fce99bf0a7ca8e1780da7e57134ba7a4034",
+    "reason": "Solo checks the observed remote head, tracked and non-ignored worktree changes, and ancestry through inspected Git helpers before lease-bound publication."
   },
   "executor/implement_recovery.py": {
-    "sha256": "45167f5feba8aa212f6c8487b8344c77b4889cbe42697bccec46045411fdc71b",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "5b8f160ae9475fd8f06d85912bc7fa2e3f59f48138974824cf0bea006b839c69",
+    "reason": "Solo resume delegates to the existing agent runtime and leaves the push to the agent."
   },
   "executor/implement_reuse.py": {
     "sha256": "94a1ab12151e4acde31ad86f6b4de29d49c4d84beb3a8d99559ef1566606875a",
@@ -156,8 +156,8 @@
     "reason": "Harden fresh clones and inspect and bind all checkout commands. Solo validates the named directory, uses file transport and writes the marker through bound Git."
   },
   "executor/prompts.py": {
-    "sha256": "f60ac23cee0d5946ea8c8e6b2ab54f31d14365513e1f18541ebb3e5647eafcc2",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "421aa05dab4b650da94ac277eee6232667ea0c9cc5b57be3a31b0b23b5cbb28c",
+    "reason": "Prompt text and untrusted task evidence only; no process launch."
   },
   "executor/provider_auth.py": {
     "sha256": "bcb9bce6aa52bfb2d8a313aced5fe81c7caceb22593c123dc518cff281a501d4",
@@ -256,8 +256,8 @@
     "reason": "Agent hook parses commands in embedded Python; does not launch Git."
   },
   "hooks/publish_guard.sh": {
-    "sha256": "0f0a6e1056a3de94771cb896572a677a3e77fb640326063dd502c923a4db057b",
-    "reason": "Agent Stop hook Git reads/snapshots; explicit spec 095 agent-Git exemption."
+    "sha256": "fda625a9604382b58abe2ed43240f0f6da05198ad8b320b35e39ede62a2833c3",
+    "reason": "Agent Stop hook Git reads and snapshots with profile-specific completion instructions; spec 095 agent-Git exemption."
   },
   "isolation.py": {
     "sha256": "410699779ab97f9e318f1626e41f886eb445d9f5c0694cb6d4aedffc30892a9b",
