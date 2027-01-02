@@ -99,8 +99,11 @@ PROTOCOL_MIN = 16
 # 39 — solo planes announce `profile` at registration and `repo.git_dir` in
 #      claims, offer jobs only at 39 or later, and serve lease-bound forge calls
 #      (control spec 106).
-PROTOCOL_MAX = 39
+# 40 — solo claims carry repo.github_repo for read-only gh. Mirrored revision
+#      and CI repair packets carry github_pr; solo CI repair requires 40.
+PROTOCOL_MAX = 40
 SOLO_RUNNER = 39
+SOLO_GITHUB = 40
 SPEC_INPUTS = 12
 REPAIR_SPEC = 13
 APPROVAL_GATE = 14

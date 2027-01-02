@@ -76,10 +76,15 @@ at startup or when it detects a mismatch during refresh.
 Spec 106 US10 gives the four Solo job kinds a broker-held Git directory and
 branch allowance. The Git shim checks every resolved push destination
 before the dry run, restricts the transport to file, and checks the broker
-again before execution. The job environment and the Codex/Gemini PATH
-guard install the refusing script from `credentials/gh_refuse.py`. Claude
-also receives the explicit `gh` denial. Draft creation and comments go
-through the runner-only lease-bound forge channel.
+again before execution. Draft creation and comments go through the
+runner-only lease-bound forge channel.
+
+Spec 107 US9 gives a Solo job with a recorded GitHub repository a `gh` shim
+bound to the job's broker. The shim checks its read allowlist and repository
+selectors before invoking the real binary with the operator's local login.
+Codex and Gemini delegate to this job shim and Claude permits it through
+its tool rules. Jobs without a recorded repository retain the refusing
+shim and Claude's explicit denial.
 
 Spec 106 US11 reads the implement task through that channel and publishes a
 draft after proving the agent-pushed head. Its ancestry and status checks use

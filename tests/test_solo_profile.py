@@ -153,6 +153,7 @@ def test_agent_env_has_no_forge_git_dir(
         socket_path=tmp_path / "token.sock",
         audit_repo=None,
         read_repos=(),
+        solo_gh_repo="",
     )
     env = job_env(broker, {"PATH": "", FORGE_GIT_DIR: "/inherited.git"})
     assert env.get(FORGE_GIT_DIR) == (git_dir if profile == "solo" else None)

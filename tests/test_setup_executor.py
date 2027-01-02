@@ -700,7 +700,7 @@ def _assert_gone(pid):
 
 
 def test_setup_kind_is_registered_at_protocol_25(world):
-    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 39)
+    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 40)
     assert protocol.SETUP_TURN == 25
     assert "setup_turn" in protocol.FLOWS
     assert "setup_turn" in build_executors(world.config, world.settings)

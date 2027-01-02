@@ -125,20 +125,39 @@ def job_env(
     bin_dir.mkdir(mode=shim_mode, exist_ok=True)
     bin_dir.chmod(shim_mode)
     python = shlex.quote(sys.executable)
+    root = str(pathlib.Path(__file__).resolve().parents[2])
     # Git and gh run inside job checkouts. Never import their autop_runner
     # package in place of the runner that owns the credential broker.
     shim = bin_dir / "gh"
     if solo:
-        shim.write_text(gh_refuse.SCRIPT)
         env.pop("AUTOP_REAL_GH", None)
         env["GIT_ALLOW_PROTOCOL"] = "file"
-    else:
-        shim.write_text(
-            f'#!/bin/sh\nexec {python} -P -m autop_runner.credentials.gh_wrapper "$@"\n'
-        )
-        real_gh = shutil.which("gh", path=base.get("PATH", ""))
+    real_gh = (
+        shutil.which("gh", path=base.get("PATH", ""))
+        if not solo or broker.solo_gh_repo
+        else None
+    )
+    script = (
+        f'#!/bin/sh\nexec {python} -P -m autop_runner.credentials.gh_wrapper "$@"\n'
+    )
+    if solo:
+        script = gh_refuse.SCRIPT
         if real_gh:
-            env["AUTOP_REAL_GH"] = real_gh
+            # Bind the executable and the broker even if the agent changes
+            # their environment variables. Import from the runner's own path.
+            launch = shlex.quote(
+                f"import sys; sys.path.insert(0, {root!r}); "
+                "from autop_runner.credentials.gh_wrapper import main; sys.exit(main())"
+            )
+            script = (
+                "#!/bin/sh\n"
+                f"export AUTOP_TOKEN_SOCKET={shlex.quote(str(broker.socket_path))}\n"
+                f"export AUTOP_REAL_GH={shlex.quote(os.path.abspath(real_gh))}\n"
+                f'exec {python} -I -c {launch} "$@"\n'
+            )
+    shim.write_text(script)
+    if real_gh:
+        env["AUTOP_REAL_GH"] = real_gh
     shim.chmod(shim_mode)
     real_git = shutil.which("git", path=base.get("PATH", ""))
     if real_git:
@@ -194,7 +213,6 @@ def job_env(
     # pip resolves "already satisfied" against PYTHONPATH, so exporting an
     # installed runner's site-packages left job venvs without httpx. A checkout
     # still needs its root because the git shim runs Python with -P.
-    root = str(pathlib.Path(__file__).resolve().parents[2])
     if not _is_site_dir(root):
         env["PYTHONPATH"] = os.pathsep.join(
             entry for entry in (root, env.get("PYTHONPATH")) if entry
