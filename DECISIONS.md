@@ -2323,3 +2323,13 @@ authoring use the verified control clone and omit secondary clones in solo.
   summary exceeds 2,048 bytes so deviations and open questions reach the draft.
   For missing or invalid scratch input the runner uses the task title and a plain
   closing line.
+
+### 2027-01-02 — R075: accept the key Git writes into shared clones
+
+Allow the inert `receive.denynonfastforwards` key in the Git config inspection
+allowlist (R066). With a separate agent account the runner clones under
+`core.sharedRepository=group`, and Git then records
+`receive.denyNonFastforwards=true` in the new repository. The runner refused
+its own clone, so `prepare_repo` could not finish. The key only makes a
+repository refuse non-fast-forward pushes it receives; it names no program,
+path or URL.
