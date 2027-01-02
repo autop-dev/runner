@@ -84,7 +84,7 @@ def test_enrollment_writes_the_credential_only_outside_the_mounts(
         def close(self):
             pass
 
-    monkeypatch.setattr(wizard, "_client", lambda _url, _token: Client())
+    monkeypatch.setattr(wizard, "_client", lambda _url, _token, **_: Client())
     answers = wizard.Answers(url=Client.url, mode="container")
     wizard._enroll_here(answers, spot, "autop_enroll_once")
     isolation_migrate.write_runner_env(spot)

@@ -28,6 +28,8 @@ import tempfile
 import threading
 import time
 
+from autop_runner import gitenv
+from autop_runner.credentials import gh_refuse
 from autop_runner.credentials.broker import for_env
 from autop_runner.executor import runtime_prep
 from autop_runner.executor.outcome import (
@@ -72,6 +74,8 @@ def guard_script(
     Foreign CLIs lack Claude's `--disallowedTools`, so their unattended sessions
     get command wrappers as the equivalent best-effort guardrail.
     """
+    if provider == "gh" and gitenv.RUNNER_PROFILE == "solo":
+        return gh_refuse.SCRIPT
     target = shlex.quote(real)
     logger = shlex.quote(sys.executable)
     fixed_log = shlex.quote(guard_log)

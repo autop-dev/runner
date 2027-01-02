@@ -36,6 +36,8 @@ from typing import Any
 log = logging.getLogger("autop.runner")
 
 RUNNER_CREDENTIAL_KEYS = frozenset({"AUTOP_RUNNER_TOKEN", "AUTOP_ENROLL_TOKEN"})
+# Set from RuntimeSettings at runner startup, before any worker threads start.
+RUNNER_PROFILE = "cloud"
 RUNNER_GITCONFIG: pathlib.Path | None = None
 _config_dir: tempfile.TemporaryDirectory | None = None
 _config_repos_dir: pathlib.Path | None = None
@@ -61,7 +63,7 @@ HARDENING = (
     ("maintenance.auto", "false"),
     ("gc.auto", "0"),
     # Local transport children discard command-scope hardening before loading
-    # the destination's config/hooks. Refuse paths and file:// after rewrites.
+    # the destination's config/hooks. Cloud refuses local paths and file://.
     ("protocol.file.allow", "never"),
 )
 _LFS = {
@@ -321,10 +323,14 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     # Replace inherited policy too. Git enforces this after URL rewriting and
     # for explicit command destinations, before launching a transport helper.
-    env["GIT_ALLOW_PROTOCOL"] = "https:ssh"
+    solo = RUNNER_PROFILE == "solo"
+    env["GIT_ALLOW_PROTOCOL"] = "file" if solo else "https:ssh"
     env["GIT_CONFIG_GLOBAL"] = str(_current_gitconfig())
     config = [(k, v) for k, v in existing if k is not None and v is not None]
-    config.extend(HARDENING)
+    config.extend(
+        (key, "always" if solo and key == "protocol.file.allow" else value)
+        for key, value in HARDENING
+    )
     env["GIT_CONFIG_COUNT"] = str(len(config))
     for n, (key, value) in enumerate(config):
         env[f"GIT_CONFIG_KEY_{n}"] = key
@@ -334,6 +340,8 @@ def runner_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
 
 def _unsafe(key: str, value: str) -> bool:
     key = key.lower()
+    if key == "autop.repo" and RUNNER_PROFILE == "solo":
+        return False
     if key in _LFS:
         return value != _LFS[key]
     if key in _LOCAL_KEYS:
@@ -348,9 +356,26 @@ def _unsafe(key: str, value: str) -> bool:
     ):
         # Even helpers named after an allowed protocol are unnecessary.
         # Ordinary URLs (including IPv6 SSH) and scp-style SSH are fine;
-        # Git's transport allowlist rejects paths, file and other schemes.
+        # Git's transport allowlist enforces the configured profile.
         return variable in {"url", "pushurl"} and bool(re.match(r"^[^/:]+::", value))
     return True
+
+
+def local_git_directory(value: object) -> pathlib.Path | None:
+    """Verify the exact Git directory before Git can try a suffixed path."""
+    if not isinstance(value, str) or not pathlib.Path(value).is_absolute():
+        return None
+    try:
+        path = pathlib.Path(value).resolve(strict=True)
+        _validate_git_dir(path, path)
+    except (OSError, ValueError):
+        return None
+    return path
+
+
+def same_local_origin(origin: str, expected: object) -> bool:
+    named = local_git_directory(expected)
+    return named is not None and named == local_git_directory(origin)
 
 
 def _read_text(path: pathlib.Path) -> str:
@@ -460,12 +485,14 @@ def _validate_git_dir(common_dir: pathlib.Path, git_dir: pathlib.Path) -> None:
         raise ValueError("invalid HEAD")
 
 
-def _inspect_repository(path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+def _inspect_repository(
+    path: pathlib.Path, *, explicit_git_dir: bool = False
+) -> tuple[pathlib.Path, pathlib.Path]:
     """Return the exact metadata inspected, never rediscover it after checking."""
     try:
-        # Only checkout roots are supported. Without .git, Git could discover
-        # an ancestor or bare repository whose configuration we never inspected.
-        common_dir, git_dir = _git_dirs(path)
+        # Inspect checkout metadata or the exact Git directory registered
+        # with the Solo forge. Neither case uses Git's discovery fallback.
+        common_dir, git_dir = (path, path) if explicit_git_dir else _git_dirs(path)
         common_dir = common_dir.resolve(strict=True)
         git_dir = git_dir.resolve(strict=True)
         for config_path in (common_dir / "config", git_dir / "config.worktree"):
@@ -576,6 +603,18 @@ def _refuse_populated_submodules(path: pathlib.Path, env: dict[str, str]) -> Non
                         raise UnsafeRepositoryConfig("populated submodule")
     except (OSError, ValueError, subprocess.SubprocessError):
         raise UnsafeRepositoryConfig(INSPECTION_FAILED) from None
+
+
+def runner_forge_env(
+    path: pathlib.Path, base: Mapping[str, str] | None
+) -> dict[str, str]:
+    """Inspect and bind read-only commands on the plane's explicit Git directory."""
+    common_dir, git_dir = _inspect_repository(path, explicit_git_dir=True)
+    env = runner_git_env(base)
+    env.update(
+        GIT_DIR=str(git_dir), GIT_COMMON_DIR=str(common_dir), GIT_NO_LAZY_FETCH="1"
+    )
+    return env
 
 
 def identity(job: Mapping[str, Any]) -> tuple[str, str] | None:

@@ -36,10 +36,11 @@ from collections.abc import Mapping
 from functools import cache
 
 from autop_runner import gitenv
-from autop_runner.credentials import git_wrapper
+from autop_runner.credentials import gh_refuse, git_wrapper
 from autop_runner.credentials.broker import TokenBroker
 from autop_runner.forge.host import CREDENTIAL_URL
 
+FORGE_GIT_DIR = "AUTOP_FORGE_GIT_DIR"
 STRIPPED = frozenset(
     {
         "GH_TOKEN",
@@ -50,6 +51,7 @@ STRIPPED = frozenset(
         "AUTOP_RUNNER_TOKEN",
         "AUTOP_ENROLL_TOKEN",
         "AUTOP_RUNNER_PUSH_SCOPE",
+        FORGE_GIT_DIR,
         "GIT_ASKPASS",
         "SSH_ASKPASS",
     }
@@ -98,6 +100,13 @@ def scrubbed(base: Mapping[str, str]) -> dict[str, str]:
     }
 
 
+def agent_env(base: Mapping[str, str]) -> dict[str, str]:
+    """Keep the job's broker environment while dropping runner routing data."""
+    env = dict(base)
+    env.pop(FORGE_GIT_DIR, None)
+    return env
+
+
 def job_env(
     broker: TokenBroker, base: Mapping[str, str] | None = None
 ) -> dict[str, str]:
@@ -105,6 +114,7 @@ def job_env(
     # Scrubbed first (the identity variables too); the job's identity and
     # our helper config are layered on top below.
     env = scrubbed(base)
+    solo = gitenv.RUNNER_PROFILE == "solo"
     ident = gitenv.identity(broker.job or {})
     if ident is not None:
         for role in ("AUTHOR", "COMMITTER"):
@@ -118,13 +128,18 @@ def job_env(
     # Git and gh run inside job checkouts. Never import their autop_runner
     # package in place of the runner that owns the credential broker.
     shim = bin_dir / "gh"
-    shim.write_text(
-        f'#!/bin/sh\nexec {python} -P -m autop_runner.credentials.gh_wrapper "$@"\n'
-    )
+    if solo:
+        shim.write_text(gh_refuse.SCRIPT)
+        env.pop("AUTOP_REAL_GH", None)
+        env["GIT_ALLOW_PROTOCOL"] = "file"
+    else:
+        shim.write_text(
+            f'#!/bin/sh\nexec {python} -P -m autop_runner.credentials.gh_wrapper "$@"\n'
+        )
+        real_gh = shutil.which("gh", path=base.get("PATH", ""))
+        if real_gh:
+            env["AUTOP_REAL_GH"] = real_gh
     shim.chmod(shim_mode)
-    real_gh = shutil.which("gh", path=base.get("PATH", ""))
-    if real_gh:
-        env["AUTOP_REAL_GH"] = real_gh
     real_git = shutil.which("git", path=base.get("PATH", ""))
     if real_git:
         git = shlex.quote(real_git)
@@ -151,17 +166,25 @@ def job_env(
             shim.chmod(shim_mode)
     env["PATH"] = f"{bin_dir}{os.pathsep}{base.get('PATH', '')}"
     env["AUTOP_TOKEN_SOCKET"] = str(broker.socket_path)
-    repo = broker.audit_repo or ((broker.job or {}).get("repo") or {}).get("full_name")
+    repository = (broker.job or {}).get("repo") or {}
+    repo = broker.audit_repo or repository.get("full_name")
     env["AUTOP_JOB_REPO"] = repo if isinstance(repo, str) else ""
+    if solo:
+        git_dir = repository.get("git_dir")
+        if isinstance(git_dir, str) and git_dir:
+            env[FORGE_GIT_DIR] = git_dir
     # Keep routing metadata outside AUTOP_READ_REPO_<NAME> checkout variables.
     env["AUTOP_CREDENTIAL_READ_REPOS"] = ",".join(sorted(broker.read_repos))
-    helper = f"!{python} -P -m autop_runner.credentials.git_helper"
-    config = [
-        ("credential.helper", ""),  # clear inherited helpers (keychain, store)
-        (f"credential.{CREDENTIAL_URL}.helper", helper),
-        (f"credential.{CREDENTIAL_URL}.useHttpPath", "true"),
-        *gitenv.shared_repository_config(separate),
-    ]
+    config = [("credential.helper", "")]  # clear inherited helpers (keychain, store)
+    if not solo:
+        helper = f"!{python} -P -m autop_runner.credentials.git_helper"
+        config.extend(
+            [
+                (f"credential.{CREDENTIAL_URL}.helper", helper),
+                (f"credential.{CREDENTIAL_URL}.useHttpPath", "true"),
+            ]
+        )
+    config.extend(gitenv.shared_repository_config(separate))
     env["GIT_CONFIG_COUNT"] = str(len(config))
     for n, (key, value) in enumerate(config):
         env[f"GIT_CONFIG_KEY_{n}"] = key

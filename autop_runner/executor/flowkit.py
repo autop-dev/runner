@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import functools
 import pathlib
+import subprocess
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from autop_runner import gitenv
 from autop_runner.config import RunnerConfig
 from autop_runner.executor import gitops, spec_inputs
 from autop_runner.executor.outcome import RunOutcome
@@ -76,7 +78,7 @@ def spec_refusal(exc: Exception, *, cap: int, **facts: Any) -> Outcome:
 def clone_for(
     config: RunnerConfig, session: LeaseSession
 ) -> tuple[str, pathlib.Path | None, Outcome | None]:
-    """(repo, clone, None) or (repo, None, abandon-outcome).
+    """(repo, clone, None) or (repo, None, refusal).
 
     Only a clone proven to be the job's repo (`RunnerConfig.clone_of`: the
     explicit mapping or an origin-verified clone under `repos_dir`) -- never
@@ -84,9 +86,11 @@ def clone_for(
     hold a same-named repo of another owner. Resolved per job, not cached,
     so a clone the plane prepared after startup is found without a restart.
 
-    On refusal nothing ran: the job is handed back effect-free, because the
-    plane should not have routed it to a runner without the clone."""
-    repo = (session.job.get("repo") or {}).get("full_name") or ""
+    A missing clone hands the job back. A solo job with a clone fails if
+    the origin does not match the directory in its envelope. Refusals are
+    effect-free."""
+    repository = session.job.get("repo") or {}
+    repo = repository.get("full_name") or ""
     if not repo:
         reason = "job names no repo"
         repo_dir = None
@@ -95,6 +99,19 @@ def clone_for(
         repo_dir = config.clone_of(repo)
     if repo_dir is None or not (repo_dir / ".git").exists():
         return repo, None, Outcome("abandoned", {"reason": reason}, effect_free=True)
+    if gitenv.RUNNER_PROFILE == "solo":
+        try:
+            got = gitops.sh(
+                ["git", "remote", "get-url", "origin"], cwd=str(repo_dir), timeout=10
+            )
+            origin = got.stdout.removesuffix("\n") if got.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError, gitenv.UnsafeRepositoryConfig):
+            origin = ""
+        if not gitenv.same_local_origin(origin, repository.get("git_dir")):
+            reason = (
+                f"clone of {repo} does not have the origin directory named by the plane"
+            )
+            return repo, None, Outcome("failed", {"error": reason}, effect_free=True)
     return repo, repo_dir, None
 
 

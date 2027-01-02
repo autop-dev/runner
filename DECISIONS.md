@@ -2294,3 +2294,32 @@ consumers for the published review.
 
 Pre-review, promotion review and the shared rubric remain byte-identical. No
 provider credential, protocol or version behavior changes.
+
+### 2026-12-31 — R074: bound solo clone access to the job's repository
+
+For spec 106 US7, allow the inert `autop.repo` key in the solo Git config
+inspection allowlist (R066). Discovery reads the local key for inventory.
+Jobs verify the absolute origin path against `repo.git_dir` before using the
+clone. The marker alone can survive a change to the origin. A solo project
+audit or read-repository checkout needs a plane-named directory for each clone,
+so those paths refuse under this story's single-directory envelope. Setup and
+authoring use the verified control clone and omit secondary clones in solo.
+
+### 2026-12-31 — Solo implement hands publication to the runner (spec 106 US11)
+
+- The agent reads the task and conversation in the evidence block or in an
+  excluded scratch file named there when they exceed the prompt budget. It records
+  assumptions in `DECISIONS.md` and puts spec deviations, open questions, and
+  external prerequisites in the draft description. Issue comments, human-task filing,
+  dependency and label edits, and an operator reply channel are outside US11.
+  The runner still checks existing holds before publishing.
+- After an agent run, the runner requires a clean checkout and confirms its
+  HEAD on the remote task branch before opening or accepting a draft. Solo skips
+  the cloud receiver's automatic push, timeout draft and preservation push so an
+  unpushed run cannot become published work. The local checkout remains available
+  for recovery.
+- The description parser keeps the bounded scratch-file read and checks for the
+  assigned task's closing reference. Solo preserves a valid description whose
+  summary exceeds 2,048 bytes so deviations and open questions reach the draft.
+  For missing or invalid scratch input the runner uses the task title and a plain
+  closing line.

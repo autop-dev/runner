@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 import time
 
 from autop_runner import gitenv
 from autop_runner.executor import (
+    ci_verdict,
     credential_check,
     gitops,
     implementation_hold,
@@ -159,21 +161,29 @@ def human_part(body: str) -> str:
     return body.partition("<details")[0]
 
 
-def pr_description(wt, issue):
+def pr_description(wt, issue, *, solo=False):
     path = pathlib.Path(wt) / ".autop" / "pr.md"
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 65_536:
+    if solo:
+        raw = ci_verdict._load(wt, ".autop/pr.md")
+    elif not path.is_symlink() and path.is_file() and path.stat().st_size <= 65_536:
+        raw = path.read_text()
+    else:
+        raw = None
+    if raw is None or (solo and "\x00" in raw):
         raise ValueError("the coder must prepare .autop/pr.md before pre-review")
-    text = path.read_text().strip()
+    text = raw.strip()
     title, _, body = text.partition("\n")
     title = title.removeprefix("# ").strip()
     body = body.strip()
     summary = human_part(body)
-    if not title or not body or f"Closes #{issue}" not in summary:
+    closes = f"Closes #{issue}"
+    closes_issue = re.search(rf"\b{closes}(?!\w)", body) if solo else closes in summary
+    if not title or not body or not closes_issue:
         raise ValueError(
             ".autop/pr.md needs a title, PR body and closing issue reference"
         )
     size = len(summary.encode())
-    if size > PR_SUMMARY_MAX:
+    if not solo and size > PR_SUMMARY_MAX:
         raise DescriptionTooLong(
             "[BLOCKING] PR description: the part before the first <details> is "
             f"{size} bytes; the ceiling is {PR_SUMMARY_MAX}. Move the compliance "

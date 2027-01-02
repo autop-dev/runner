@@ -15,8 +15,8 @@ from autop_runner.executor import rubric
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.review import (
     _REFORMAT_RETRY,
-    PRE_REVIEW_INSTRUCTIONS,
     budget_paragraph,
+    pre_review_instructions,
 )
 from autop_runner.executor.routing import (
     FlowRoute,
@@ -63,19 +63,22 @@ def share_spec(root: pathlib.Path, settings: RuntimeSettings) -> None:
 
 
 def _prompt_parts(
-    packet: Mapping[str, Any], append: str, cap: int, review_context: str
+    packet: Mapping[str, Any], append: str, cap: int, review_context: str, *, solo: bool
 ) -> tuple[str, str, str]:
-    instructions = PRE_REVIEW_INSTRUCTIONS.removesuffix("\n\n" + rubric.RUBRIC)
+    instructions = pre_review_instructions(solo=solo).removesuffix(
+        "\n\n" + rubric.RUBRIC
+    )
     instructions = instructions.replace(_READ_ONLY_SENTENCE, "").strip()
     anchors = "\n\n".join(str(value) for value in packet.get("anchors") or () if value)
     pr_context, marker, _diff = review_context.rpartition("\n=== DIFF ===\n")
     if not marker:
         pr_context = review_context
+    heading = "CHANGE REQUEST" if solo else "DRAFT PR"
     context = "\n\n".join(
         value
         for value in (
             anchors,
-            f"=== DRAFT PR ===\n{pr_context}" if pr_context else "",
+            f"=== {heading} ===\n{pr_context}" if pr_context else "",
         )
         if value
     )
@@ -110,9 +113,13 @@ def builtin_verdict_prompt(
     cap: int,
     max_chars: int,
     review_context: str,
+    *,
+    solo: bool = False,
 ) -> tuple[str, bool]:
     """Build one bounded verdict turn while retaining its output contract."""
-    prefix, context, suffix = _prompt_parts(packet, append, cap, review_context)
+    prefix, context, suffix = _prompt_parts(
+        packet, append, cap, review_context, solo=solo
+    )
     fixed = rcov.input_units(prefix + suffix)
     clipped = rcov.clip_input_units(context, max(0, max_chars - fixed))
     prompt = prefix + clipped + suffix
@@ -214,6 +221,7 @@ def run_builtin(
         cfg.max_turns,
         settings.review_input_max_chars,
         review_context,
+        solo=settings.profile == "solo",
     )
     resume = resume_session_args(list(cfg.extra_args), turn1.session_id)
 

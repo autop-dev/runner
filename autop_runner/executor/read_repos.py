@@ -267,6 +267,8 @@ def checkouts(
         return
     if not isinstance(entries, list):
         raise ReadRepoError("(packet)", "read_repos is not a list")
+    if entries and gitenv.RUNNER_PROFILE == "solo":
+        raise ReadRepoError("(packet)", "read repositories are unavailable in Solo")
 
     env_repos: dict[str, str] = {}
     for entry in entries:
@@ -413,6 +415,7 @@ def job_context(
         on_stale=session.lose,
         read_repos=repositories(packet),
         push_refs=push_refs,
+        **({"lease_lost": session.lost} if gitenv.RUNNER_PROFILE == "solo" else {}),
     ) as broker:
         env = job_env(broker, base_env)
         with ExitStack() as stack:

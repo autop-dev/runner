@@ -48,7 +48,7 @@ READ_TIMEOUT = 60
 STALE_AFTER = 60 * 60
 # git's own words for "try again later" versus "this will never work",
 # matched as whole phrases so a stray "500" in a path or id cannot flip it.
-# The clone is always HTTPS, where GitHub answers a missing or inaccessible
+# In cloud the clone is HTTPS, where GitHub answers a missing or inaccessible
 # repo with "remote: Repository not found." -- final. Installation lag and a
 # plane blip surface differently: the credential helper returns no token, and
 # with prompts disabled git says "could not read Username for
@@ -150,19 +150,26 @@ def make_prepare_repo_executor(
     run = run or _subprocess_run
 
     def execute(session: LeaseSession) -> Outcome:
-        repo = (session.job.get("repo") or {}).get("full_name") or ""
-        branch = (session.job.get("repo") or {}).get("default_branch") or "main"
+        repository = session.job.get("repo") or {}
+        repo = repository.get("full_name") or ""
+        branch = repository.get("default_branch") or "main"
         # Checked here although `workspace_for` also answers None for a
         # malformed name: this way a bad name from the plane is reported as
         # such, not misreported as "no repos_dir configured".
         if not valid_full_name(repo):
             return _failed(f"malformed repository name {repo!r}")
+        url = f"{remote_base}{repo}.git"
+        if gitenv.RUNNER_PROFILE == "solo":
+            url = repository.get("git_dir")
+            if not url:
+                return _failed(f"plane named no git directory for {repo}")
+            if gitenv.local_git_directory(url) is None:
+                return _failed(f"plane named an invalid git directory for {repo}")
         target = config.workspace_for(repo)
         if target is None:
             return _failed(
                 f"no repos_dir configured on this runner; cannot clone {repo}"
             )
-        url = f"{remote_base}{repo}.git"
         sink = session.sink()
         with TokenBroker(session.client, session.job) as broker:
             # `job_env` scrubs repo-redirecting variables (`gitenv`) and
@@ -200,8 +207,17 @@ def _sweep_stale(parent: Path) -> None:
 
 
 def _prepare(session, sink, run, env, repo, branch, url, target: Path) -> Outcome:
+    solo = gitenv.RUNNER_PROFILE == "solo"
+
     def git(*args, cwd, timeout=READ_TIMEOUT):
         return run(["git", *args], cwd=cwd, env=env, timeout=timeout)
+
+    def mark(cwd):
+        if session.abort.is_set():
+            return _CANCELLED
+        marked = git("config", "--local", "--replace-all", "autop.repo", repo, cwd=cwd)
+        if marked.returncode:
+            return _git_failed("cannot record the repository name", marked)
 
     if (target / ".git").exists():
         try:
@@ -209,8 +225,10 @@ def _prepare(session, sink, run, env, repo, branch, url, target: Path) -> Outcom
         except gitenv.UnsafeRepositoryConfig as exc:
             return _failed(str(exc))
         got = git("remote", "get-url", "origin", cwd=target)
-        origin = got.stdout.strip() if got.returncode == 0 else ""
-        if not same_origin(origin, url):
+        origin = got.stdout if got.returncode == 0 else ""
+        origin = origin.removesuffix("\n") if solo else origin.strip()
+        matches = gitenv.same_local_origin if solo else same_origin
+        if not matches(origin, url):
             # A foreign origin may embed a credential; never echo it raw.
             shown = redact_diagnostic(origin)[:200] or "unset"
             return _failed(f"{target} is not a clone of {repo} (origin {shown})")
@@ -222,6 +240,8 @@ def _prepare(session, sink, run, env, repo, branch, url, target: Path) -> Outcom
             return _git_failed("fetch failed", fetched)
         if git("rev-parse", "--verify", f"origin/{branch}", cwd=target).returncode:
             return _failed(f"{repo} has no branch {branch} on origin")
+        if solo and (refused := mark(target)):
+            return refused
         done = "fetched"
     elif target.exists():
         return _failed(f"{target} exists and is not a clone of {repo}")
@@ -237,11 +257,16 @@ def _prepare(session, sink, run, env, repo, branch, url, target: Path) -> Outcom
         try:
             clone = tmp / "clone"
             sink.activity(f"cloning {repo}")
-            made = git("clone", "-q", url, str(clone), cwd=tmp, timeout=CLONE_TIMEOUT)
+            options = ["--no-local"] if solo else []
+            made = git(
+                "clone", "-q", *options, url, str(clone), cwd=tmp, timeout=CLONE_TIMEOUT
+            )
             if made.returncode != 0:
                 return _git_failed("clone failed", made)
             if git("rev-parse", "--verify", f"origin/{branch}", cwd=clone).returncode:
                 return _failed(f"{repo} has no branch {branch} on origin")
+            if solo and (refused := mark(clone)):
+                return refused
             try:
                 clone.rename(target)
             except OSError as exc:

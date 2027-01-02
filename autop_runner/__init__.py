@@ -16,4 +16,4 @@ Modules:
 - `hooks/`       — Claude Code hooks ported from the core (phase 3)
 """
 
-__version__ = "0.2.77"
+__version__ = "0.2.78"

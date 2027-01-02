@@ -60,6 +60,11 @@ DEFAULT_DISALLOWED_TOOLS = (
     "Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin main:*),"
     + ",".join(_DEFERRED_COMPLETION_DENIALS)
 )
+SOLO_GH_DENIAL = "Bash(gh:*)"
+
+
+def solo_allowed_tools(tools: str) -> str:
+    return ",".join(tool for tool in tools.split(",") if not tool.startswith("Bash(gh"))
 
 
 def _int(env: Mapping[str, str], name: str, default: int, minimum: int = 0) -> int:
@@ -133,6 +138,7 @@ class RuntimeSettings:
     mobile_probe_lock: threading.Lock = dataclasses.field(
         default_factory=threading.Lock, compare=False, repr=False
     )
+    profile: str = "cloud"
 
     @property
     def review_startup(self):
@@ -156,9 +162,15 @@ class RuntimeSettings:
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> RuntimeSettings:
         env = os.environ if env is None else env
+        profile = env.get("AUTOP_PROFILE", "cloud")
+        if profile not in {"cloud", "solo"}:
+            raise ValueError(
+                f"unknown AUTOP_PROFILE {profile!r}; expected cloud or solo"
+            )
         state = pathlib.Path(env.get("AUTOP_STATE", "~/.autop")).expanduser()
         return cls(
             state_dir=state,
+            profile=profile,
             isolation=current(),
             claude_bin=env.get("AUTOP_CLAUDE_BIN", "claude"),
             prompt_transport=env.get("AUTOP_PROMPT_TRANSPORT", "stdin").lower(),

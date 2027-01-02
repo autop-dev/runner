@@ -46,14 +46,16 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
-from autop_runner.executor import gitops, publication, rubric
+from autop_runner.executor import ci_verdict, gitops, publication, rubric
 from autop_runner.executor import review_worktree as rw
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.prompts import Conventions
+from autop_runner.executor.review_diff import pr_head_sha
 from autop_runner.executor.routing import AgentConfig, FlowRoute, reclassified
 from autop_runner.executor.runtime import resume_session_args, run_agent
 from autop_runner.executor.settings import RuntimeSettings
 from autop_runner.forge import calls as forge
+from autop_runner.redact import redact_text
 
 # The trusted reply's binding to the exact PR comment — or formal review —
 # that started the round. The ids are plane-owned (webhook) and validated
@@ -67,6 +69,7 @@ REVIEW_NO_CHANGE_REVIEW_MARKER = (
 COULD_NOT_QUERY = "could not query PR completion evidence"
 NO_REPLY = "no new review-completion PR reply"
 NO_PUSH = "no pushed PR head change"
+REPLY_FILE = ".autop/reply.md"
 
 CONTINUATION_TURNS = 1
 _SESSION_RE = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
@@ -104,26 +107,65 @@ def no_change_marker(trigger_comment_id: Any, review_id: Any = None) -> str:
     return ""
 
 
+def no_change_opening(
+    c: Conventions, trigger_comment_id: Any, review_id: Any
+) -> list[str]:
+    anchor = no_change_marker(trigger_comment_id, review_id)
+    return [c.marker, c.review_complete, *([anchor] if anchor else ()), "NO_CHANGE:"]
+
+
 def completion_contract(
-    branch: str, trigger_comment_id: Any, c: Conventions, *, review_id: Any = None
+    branch: str,
+    trigger_comment_id: Any,
+    c: Conventions,
+    *,
+    review_id: Any = None,
+    solo: bool = False,
 ) -> str:
     """The prompt's two alternatives (2b3bc73): push, or post a marked
     explanation. Shared by the first run and the one resumed turn."""
-    anchor = no_change_marker(trigger_comment_id, review_id)
+    opening = "\n".join(no_change_opening(c, trigger_comment_id, review_id))
+    reply = (
+        f"write `{REPLY_FILE}` for the runner to post, without committing it, with exactly "
+        if solo
+        else "post a PR conversation comment or inline review-thread reply with exactly "
+    )
     return (
         "Required terminal outcome — do not finish until exactly one is true: "
         f"(1) code changed: commit and push it to `{branch}`; or (2) no "
         "code change is needed: leave the worktree at its handed-over HEAD and "
-        "post a PR conversation comment or inline review-thread reply with exactly "
-        f"these opening lines:\n{c.marker}\n{c.review_complete}\n"
-        + (f"{anchor}\n" if anchor else "")
-        + "NO_CHANGE:\n"
+        f"{reply}these opening lines:\n{opening}\n"
         "reason: one concise explanation of why no change is needed. "
         "Free prose, an empty reason, or an unmarked reply is not completion. "
         "If a gate rebuilds a committed binary that is not part of the intended "
         "fix, restore it with `git checkout -- <path>` before finishing; never "
         "leave incidental generated output as a tracked modification. "
     )
+
+
+def clear_solo_reply(wt: pathlib.Path) -> bool:
+    return ci_verdict.clear(wt, REPLY_FILE)
+
+
+def post_solo_reply(wt, repo, pr, env, head, opening, *, cancelled) -> None:
+    """Consume one fresh scratch reply and let the snapshot verify the write."""
+    if cancelled() or ci_verdict.tracked(wt, REPLY_FILE):
+        return
+    try:
+        body = ci_verdict._load(wt, REPLY_FILE)
+    except (OSError, UnicodeError):
+        return
+    if not clear_solo_reply(wt) or not body or "\0" in body:
+        return
+    body = redact_text(body, max_len=len(body))
+    lines = body.splitlines()
+    if len(lines) <= len(opening) or lines[: len(opening)] != opening:
+        return
+    reason = lines[len(opening)]
+    if not reason.startswith("reason:") or not reason.removeprefix("reason:").strip():
+        return
+    if pr_head_sha(repo, pr, env=env) == head and not cancelled():
+        forge.comment_pr(repo, pr, body, env=env)
 
 
 def thread_reply_snapshot(
@@ -265,10 +307,16 @@ def completion_error(
 # ── the one resumed turn (66ffb7a, #501) ──────────────────────────────────────
 
 
-def continuation_instruction(error: str | None, *, unchanged_head: bool) -> str:
+def continuation_instruction(
+    error: str | None, *, unchanged_head: bool, solo: bool = False
+) -> str:
     """Name one known missing effect without echoing agent prose; "" for a
     miss the resumed turn cannot fix (an unreadable snapshot, a divergent
     head), which stays on the ordinary charged path."""
+    if solo and error in {NO_PUSH, NO_REPLY}:
+        return (
+            f"Finish by pushing the fix or writing the marked reply to `{REPLY_FILE}`."
+        )
     if error == NO_PUSH:
         return (
             "The receiver did not observe a pushed PR head. If you made a fix, commit "

@@ -174,7 +174,9 @@ def test_comment_contract_compatibility():
 
     fixture_protocol = runner["protocol"]
     assert fixture_protocol["minimum"] == protocol.PROTOCOL_MIN
-    assert fixture_protocol["maximum"] == protocol.PROTOCOL_MAX
+    # The pinned peers keep their original range across newer runner versions.
+    current_negotiated = min(fixture_protocol["maximum"], protocol.PROTOCOL_MAX)
+    assert current_negotiated == fixture_protocol["maximum"]
     assert fixture_protocol["feature"] == protocol.COMMENT_INTERPRET
     assert "comment_interpret" in protocol.FLOWS
     assert protocol.EPIC_FINDINGS == 26 < protocol.COMMENT_INTERPRET
@@ -204,6 +206,6 @@ def test_comment_contract_compatibility():
     assert (fixture_protocol["feature"] <= negotiated) is fixture_protocol[
         "feature_claimable_by_older_runner"
     ]
-    assert (fixture_protocol["feature"] <= protocol.PROTOCOL_MAX) is fixture_protocol[
+    assert (fixture_protocol["feature"] <= current_negotiated) is fixture_protocol[
         "feature_claimable_by_current_runner"
     ]

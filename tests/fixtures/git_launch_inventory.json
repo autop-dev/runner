@@ -1,23 +1,27 @@
 {
   "cli.py": {
-    "sha256": "7c2504a08d688651b9de324242d6a461c5c31c335c8e5e8dc5d7a63a216eec12",
-    "reason": "Docker and service-manager runner-status probes and worker delegation; no direct Git launcher."
+    "sha256": "682ea1ad00c3ef771c4a9b231ec0857e57663ae4c500eec1ed71751726146456",
+    "reason": "Runner startup and enrollment apply the operator profile before repository discovery. Docker and service-manager probes retain their existing command boundaries."
   },
   "config.py": {
-    "sha256": "14e72282e53d3adcb4c5398009a97d0865da9fd41d4d91c7670b9dc6b22af82b",
-    "reason": "Runner Git: _origin_name inspects and binds its -C checkout; the shared origin matcher changes no launch behavior."
+    "sha256": "2f6f3c5a041248c3c2c8ac38f1601a9722ab86da2313161921f76e65ba753493",
+    "reason": "Origin and local marker reads share inspection and binding for the exact checkout. Solo discovery uses the marker only for an absolute local origin."
   },
   "credentials/env.py": {
-    "sha256": "a16a393f0e5ff70da004763d6235ad9fc66b941d58e255459213263521d77b55",
-    "reason": "Runner --exec-path probe hardened; generated Git shims inherit runner binding or exempt agent environment, with the same shared credential URL."
+    "sha256": "21d8de1c2c710fa1a3b06afb890785aea96f25474fdc2bc83fab6576c23c3905",
+    "reason": "The hardened exec-path probe and mixed-account Git shim keep their call boundaries. Solo drops forge routing data from the agent, clears credential helpers and installs the refusing gh script."
+  },
+  "credentials/gh_refuse.py": {
+    "sha256": "44099a06a9cad2f862b9cd55ca983a8cce1db7db4b8ae8a847617f25ca2341ab",
+    "reason": "Generated Solo shell shim prints a refusal and exits without launching gh or Git."
   },
   "credentials/gh_wrapper.py": {
     "sha256": "d1bb3e3056753ebae8e608cf14b1d34d4879936c7d0386927a75a3bd686fa2f9",
     "reason": "GitHub CLI shim; execs gh, never Git."
   },
   "credentials/git_wrapper.py": {
-    "sha256": "0fc4b9c6b91bdb42021e49ea57e76783e52b8336c8ca04f57d3d4ae5d5840e42",
-    "reason": "Mixed-account Git shim: all subprocess/exec sites inherit inspected runner environment or exempt agent environment."
+    "sha256": "e4e3c393d778469f6c8f56e2ed76b175bc23226e027c4616902b4408079e7436",
+    "reason": "Mixed-account Git shim uses the existing Git launch sites. Solo push resolves and checks the local destination and task ref, restricts Git to file transport and rechecks the broker before execution."
   },
   "credentials/peer.py": {
     "sha256": "c1467859bfde96426bc332cf3060c0101f31ab443352f11d1249ab06c8ff1f1b",
@@ -28,8 +32,8 @@
     "reason": "Non-Git process ancestry probe: /bin/ps."
   },
   "executor/address_review.py": {
-    "sha256": "59788aacae46e23a215b6a671678653eb0852670eb086db688f95ea15265b7f2",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "d50819cbd3e1d8b18da4ae2f447a81e549be355798436daef406bff990c7895a",
+    "reason": "Solo revision reads conversation and head through the forge adapter, uses inspected scratch-path checks, and posts through the lease-bound broker. Agent launches and continuation keep their runtime and Git boundaries."
   },
   "executor/agentprobe.py": {
     "sha256": "988e7031b974f7981c8dd9aaa72f420ef9a007de69e6de3e8b7879c7de373f6f",
@@ -40,16 +44,16 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/audit.py": {
-    "sha256": "f97eb6a18578ecfd2e4567d75de4a9d52ee2ad3558cee958985cbea55b686ed2",
-    "reason": "Runner Git delegates to prepare._subprocess_run and gitops; providers use agent runtime."
+    "sha256": "2c37051866d91937e069e57fc1d1a910ffa3cf8273bb499f1ad378ed2a338ff7",
+    "reason": "Runner Git delegates to inspected prepare and gitops callbacks. Solo project audit refuses before repository or provider work."
   },
   "executor/audit_codex.py": {
     "sha256": "97265d21c51a035ef50803e60dc3e1b31c56d820eb3fec893aa0087743d6e632",
     "reason": "Runner dynamic Git tool: guard, resolve -C, inspect/bind before self.run; grep remains non-Git."
   },
   "executor/authoring.py": {
-    "sha256": "b28e1efed7580992a1a759316d0602cf20bdb2dd7be31d447b4d19649b16bbb7",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "1120d17360ce8c1484cb231520b606b8dc16ff74c8d2b2931852fc8f032cda40",
+    "reason": "Git delegates to inspected gitops for the verified control clone. Solo authoring omits unbound secondary clones."
   },
   "executor/ci_verdict.py": {
     "sha256": "605baf36510e1c44c76bbfa34f4cda7c8de171d6fa7a1011300f57db19febd6a",
@@ -72,19 +76,23 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/external.py": {
-    "sha256": "18dcd6ce509c52b9924d52047b6c54b9004fb174a1910b1443bf6f9ebbc37b9e",
-    "reason": "Generated Git/gh guards are agent-only; native Codex review uses supported config overrides enforcing read-only mode and disabled approvals after route args, within the unchanged supervised provider boundary and guarded PATH (R071), not runner Git."
+    "sha256": "20213ef3775e96a4359abffdc6988ba149cdd695d9e1507a30b4750f26e11f81",
+    "reason": "Generated Git and gh guards apply to agent commands. Solo gh refuses before delegation. Native Codex review retains read-only isolation and disabled approvals (R071)."
   },
   "executor/fixes.py": {
     "sha256": "804073dbf001e76f3cff2846ed4b9c6f87bc71cf3112c059c657db702226055e",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+  },
+  "executor/flowkit.py": {
+    "sha256": "3ef5d0cd1765e6b51c2352b21b8258b2027c5b2edbd834bd7852a91358f1b6a0",
+    "reason": "Solo origin verification reads the clone's origin through inspected gitops.sh and compares it to the job's local Git directory."
   },
   "executor/gatedecl.py": {
     "sha256": "0e555c8a7c8df1a323f4c1396bd1ddb3c4be52e854394162b520123315037dca",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/gitops.py": {
-    "sha256": "9cbda06e13b65b1205e7da14e564d390df4e78c99a5efb12fa172b8cb59280f9",
+    "sha256": "d4d9c6fbeaf842b2a0837d58a2569d7c49c8b9a75415ef5658636c500403d835",
     "reason": "Runner Git: inspect/bind effective cwd including -C; refuse unsupported global options."
   },
   "executor/human_followups.py": {
@@ -92,24 +100,24 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement.py": {
-    "sha256": "164e111bac2aa25c5480e3db16b192a6e2e10f84d8299016137128388ff11a6f",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "71d3425ef3d9ec2909d761ddff9260d0e2746b0eef133699e52e6607b502a261",
+    "reason": "Implement orchestration stages overflow Solo evidence and uses lease-bound forge reads; existing Git and agent launch boundaries apply."
   },
   "executor/implement_credential_recovery.py": {
     "sha256": "a392d6e00e613c0c04fd0c0b3fe29c217d2fa3e07f85b410bba41c172ae6a4dd",
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/implement_pre_review.py": {
-    "sha256": "d24a6799509b8a49ba69e3194e0bd6f2298fabf087950f58d23c64ebeccad384",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "6db9aa1eff6d2c1f0c2b9ade2e2d8abff99056fb2215a5a431eff89654dc4bf2",
+    "reason": "Read the Solo description through a bounded scratch-file parser; existing runtime and inspected Git delegation apply."
   },
   "executor/implement_publish.py": {
-    "sha256": "dd8ef5ec9f16782bdd4cc426fe7e63a7cd785ebce6488ca30313fa47551a4850",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "83c8f3ccb9b2c9a33431055288612fce99bf0a7ca8e1780da7e57134ba7a4034",
+    "reason": "Solo checks the observed remote head, tracked and non-ignored worktree changes, and ancestry through inspected Git helpers before lease-bound publication."
   },
   "executor/implement_recovery.py": {
-    "sha256": "45167f5feba8aa212f6c8487b8344c77b4889cbe42697bccec46045411fdc71b",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "5b8f160ae9475fd8f06d85912bc7fa2e3f59f48138974824cf0bea006b839c69",
+    "reason": "Solo resume delegates to the existing agent runtime and leaves the push to the agent."
   },
   "executor/implement_reuse.py": {
     "sha256": "94a1ab12151e4acde31ad86f6b4de29d49c4d84beb3a8d99559ef1566606875a",
@@ -132,24 +140,24 @@
     "reason": "Non-Git process-list probes and process control."
   },
   "executor/pre_review.py": {
-    "sha256": "4d7cd10a3f0ee45417510310156dde80306cff6b2713774d8951395c0a608352",
-    "reason": "Git delegates to inspected gitops/read_repos; per-tier built-in selection and provider version probes use existing agent isolation, while custom review findings remain bounded input data. Legacy cheap tiers are stripped at the pre-review boundary; spec access preparation and verdict-aware per-chunk resolved-recap classification add no process launch."
+    "sha256": "7d915b2207af414c17e233f0cf3120902b49790fa93f2a8fe6adcebb907981a7",
+    "reason": "Git delegates to inspected gitops/read_repos. Per-tier built-in selection and provider version probes use existing agent isolation. Solo repairs read conversation and head through the forge adapter, use inspected scratch-path checks, and post through the lease-bound broker. Provider version probes drop solo forge routing data."
   },
   "executor/pre_review_builtin.py": {
-    "sha256": "3998f9016cfc055ebf15edf83d273f69af434609b8d1ea579f502d25276bdcf7",
-    "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes; no runner Git or independent subprocess is launched. Temporary spec sharing only changes group ownership and read/traverse modes, retaining runner ownership and denying agent writes. Skipped-file filtering preserves the original verdict for unparsed severity lines using only in-memory text checks."
+    "sha256": "3f04a755189097bf6a06ceaa06d6c2ce5c51d26f1c97af8589e3cd7263b5893c",
+    "reason": "Claude and Codex provider turns delegate to the existing isolated runtime in read-only review modes. Temporary spec sharing retains runner ownership and denies agent writes. Skipped-file filtering and Solo reviewer wording only transform in-memory text."
   },
   "executor/pre_review_outcome.py": {
-    "sha256": "de2720edf6178aa429ec24d52d9b110f2dce630011c4c80055f8d093c0382876",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "014e4d1bd513297f6a92fb6cfbc36ad8efa6bb0d621b9c41b2a217e486ceefe0",
+    "reason": "Repair outcome classification, Solo reply contract wording, and bounded local run-dump diagnostics use existing helpers. This module starts no independent process."
   },
   "executor/prepare.py": {
-    "sha256": "5ff9cdf0cd424aa7b2000c48580629ddbfc3c3da70eab9add0011a6b7b774796",
-    "reason": "Runner Git callback: harden fresh clone and inspect/bind all existing-checkout commands; the shared default clone base preserves argv."
+    "sha256": "2ed84635435e3910a6fb7c9a43b63e016bac3aec7fe662426a4b898cbc6a3c76",
+    "reason": "Harden fresh clones and inspect and bind all checkout commands. Solo validates the named directory, uses file transport and writes the marker through bound Git."
   },
   "executor/prompts.py": {
-    "sha256": "f60ac23cee0d5946ea8c8e6b2ab54f31d14365513e1f18541ebb3e5647eafcc2",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "421aa05dab4b650da94ac277eee6232667ea0c9cc5b57be3a31b0b23b5cbb28c",
+    "reason": "Prompt text and untrusted task evidence only; no process launch."
   },
   "executor/provider_auth.py": {
     "sha256": "bcb9bce6aa52bfb2d8a313aced5fe81c7caceb22593c123dc518cff281a501d4",
@@ -168,8 +176,8 @@
     "reason": "Agent-only external Git guard URL probes; spec exempts agent Git."
   },
   "executor/read_repos.py": {
-    "sha256": "d5f449457a71d236c686602ebc9c28434c3c9e7b122bc7764b167542edcaf39f",
-    "reason": "Runner Git callback: _run inspects/binds; injected callbacks are test seams."
+    "sha256": "2fe6cf6fff06a8c8d59e0ed35589c6e544b01934528b7d7f2ba1177b928cc288",
+    "reason": "Read-repository Git uses the inspected and bound _run callback. Solo refuses secondary checkouts and passes lease-loss state to the push broker."
   },
   "executor/reap.py": {
     "sha256": "0d5fe8b11dcec40ddfce94b2880f58b29927904afb707bef9db29476b83fac03",
@@ -188,12 +196,12 @@
     "reason": "Provider analyst app-server/version launch; audit Git callbacks execute separately via hardened AuditTools."
   },
   "executor/review.py": {
-    "sha256": "96a0e620580a3109a1a337b73778f7282b193407c416d1c98a470669e2a3a6c0",
-    "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
+    "sha256": "703ec80d4ff69ecf52125d135eb3e23d73ac9eeb13e3b1360a570e667e31f7c5",
+    "reason": "Solo review wording follows the runner profile. Diff and head reads use the inspected forge adapter; checkout operations and provider turns keep their existing Git and read-only runtime boundaries."
   },
   "executor/review_checkout.py": {
-    "sha256": "bf84296747ce1e840b41f7b4a1697811852ea02b432534e77b94e0ca8e40e826",
-    "reason": "PR-head and optional base fetches plus detached-worktree lifecycle run under the clone lock and inspected gitops.sh; the shared PR-head ref preserves argv."
+    "sha256": "ff1268ffa65df701e46539aa7718522ce71d7e5feb82dc5ef4321d792e271f5e",
+    "reason": "Head and base fetches run under the clone lock through inspected gitops.sh. Solo checks the origin and branch ref, then fetches from the plane-named directory."
   },
   "executor/review_preflight.py": {
     "sha256": "065d9809808c53cc3c8a25701cd4400b9afcc2cb551d751856089a552fd0896b",
@@ -208,16 +216,16 @@
     "reason": "Executor orchestration/data: Git delegates to inspected gitops/prepare/read_repos; agent work delegates to runtime; no independent Git process."
   },
   "executor/runtime.py": {
-    "sha256": "c91737365f80baaf8d38ac1e71aa89bfe21b6d5a909bd360c9a59ab91fe80b22",
-    "reason": "Provider/agent execution uses account isolation; Codex native review is an explicitly promptless provider mode and runner checkout inspection still occurs after agent exit."
+    "sha256": "26f2c3a7fa445138f63a0d5c41e2fc3617d3c65059b6c5c5b2eeba518cf7b30b",
+    "reason": "Provider and agent execution uses account isolation. Native Codex review is promptless and runner checkout inspection occurs after agent exit. Solo removes forge routing data before provider preparation and denies gh in Claude tool policy."
   },
   "executor/runtime_prep.py": {
     "sha256": "f61eb4d2eba134aed71648649a109e19a864fdb0116954240184877e1c767345",
     "reason": "Agent session launcher and generated agent tool wrappers; caller supplies account isolation."
   },
   "executor/setup.py": {
-    "sha256": "644d9b53f9bd184c6e55151c0b6253faf7edbc5fbede8635f09a5231cd3ef9b1",
-    "reason": "Runner Git delegates to gitops; agent-authored verification shell uses registered agent session and account."
+    "sha256": "c3b267860b9a26dd2eb12e6120df3b328814c9fd3d16596c7b64d0f5fa0c762f",
+    "reason": "Runner Git delegates to gitops for the verified control clone in solo. Agent-authored verification uses the registered agent session and account."
   },
   "executor/setup_turn.py": {
     "sha256": "9274a1c182017345d6ab38831113acf0c07073c30e7cf1181021d6920930f7ba",
@@ -232,20 +240,24 @@
     "reason": "Trusted mise version/installation commands in isolated toolchain configuration; no job-checkout Git launcher."
   },
   "forge/calls.py": {
-    "sha256": "d422c3876d668da3e86d89b7e563cccbbe30b6807068fb9f5b15972e95cd1a56",
-    "reason": "GitHub CLI reads and publication writes delegate to the existing gitops.sh process boundary; no Git command or independent launcher."
+    "sha256": "e8f35425e746501d383c58a63f6304b6a64388a08684156bdeb97ce9501b4ca8",
+    "reason": "Cloud GitHub CLI calls delegate to gitops.sh. Solo dispatch selects a local forge operation or returns a named failure before launch."
+  },
+  "forge/solo.py": {
+    "sha256": "ef765d9352fe727c756e2a60c34a2d3fc7acc868905d33a43ebd881e8a08d00b",
+    "reason": "Live heads and PR diffs use inspected bare Git with lazy fetching, object replacement, external diff and text conversion disabled. Solo writes use the runner-only lease-bound plane route."
   },
   "gitenv.py": {
-    "sha256": "1a6f89664668af797b48d60cc80ad814d679d5abe59d9dd86ce86569c6d4a119",
-    "reason": "Runner Git bootstrap: explicit-file no-includes config reader; submodule index read inherits inspected binding."
+    "sha256": "ac5a45a07c9e7a3f97a6a1eaadb01096d66571d7d9da687594cfb05d71f2f6d5",
+    "reason": "Hardened explicit-file config reads and inspected submodule index reads. The startup profile selects transport and permits only the exact inert marker key in solo. Solo forge reads bind the inspected explicit Git directory."
   },
   "hooks/pre_pr_review_guard.sh": {
     "sha256": "9599a6c5da38ad04938eb6cd69ef91b5ca60e973b4aa89bc87eeaa26ebd4fb8f",
     "reason": "Agent hook parses commands in embedded Python; does not launch Git."
   },
   "hooks/publish_guard.sh": {
-    "sha256": "0f0a6e1056a3de94771cb896572a677a3e77fb640326063dd502c923a4db057b",
-    "reason": "Agent Stop hook Git reads/snapshots; explicit spec 095 agent-Git exemption."
+    "sha256": "fda625a9604382b58abe2ed43240f0f6da05198ad8b320b35e39ede62a2833c3",
+    "reason": "Agent Stop hook Git reads and snapshots with profile-specific completion instructions; spec 095 agent-Git exemption."
   },
   "isolation.py": {
     "sha256": "410699779ab97f9e318f1626e41f886eb445d9f5c0694cb6d4aedffc30892a9b",
@@ -336,8 +348,8 @@
     "reason": "Service/container startup template; no Git command. Entire template is pinned for review."
   },
   "setup/wizard.py": {
-    "sha256": "2ea9b9c0d746fe3209695c3c1e5a88d8595ee8b14e2746877000a605d122f6c4",
-    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces."
+    "sha256": "756c8ab383459b8872e31379d8028bc3443a609e6b379e5c16f7c1b4f71fc1c0",
+    "reason": "Setup Docker/service/package/provider command orchestration; no direct Git command; see other subprocess surfaces. Host enrollment uses the operator profile."
   },
   "skills.py": {
     "sha256": "dbe418c14371b0eef9418404c13ddf14ae7987d71028a78bb7b1abacaab275d0",
@@ -356,8 +368,8 @@
     "reason": "Agent-shell output wrapper, arbitrary argv including exempt agent Git."
   },
   "worker.py": {
-    "sha256": "1151c5f0899e906ffdfbe854cc54d347f5f6a425b3f1e96c2a877cf36e03ea5c",
-    "reason": "Worker run methods and executor delegation; no direct process/Git launcher."
+    "sha256": "5ce806197e1869236dc8db4c62ff6a1af3fd95b1934afd4977838be1aae49041",
+    "reason": "Worker run methods and executor delegation; no direct process/Git launcher. A registration mismatch stops the worker."
   },
   "testdb.py": {
     "sha256": "8b899f5f471bbda9280726eb6df58d69b9451fd705820ce20f412cf911d35471",

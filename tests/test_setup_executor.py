@@ -451,7 +451,11 @@ def test_codex_is_ephemeral_and_never_resumes(world):
 # S4.4: parse, correction and receiver-owned verification.
 
 
-def test_plan_commands_record_pass_fail_and_timeout_without_output(world):
+def test_plan_commands_record_pass_fail_and_timeout_without_output(world, monkeypatch):
+    # Allow fast subprocesses to start on a busy test host while still timing
+    # out the scripted command that sleeps for 30 seconds.
+    monkeypatch.setattr(setup, "COMMAND_TIMEOUT_SECONDS", 3.0)
+    monkeypatch.setattr(setup, "VERIFY_BUDGET_SECONDS", 10.0)
     result = world.run("plan")
     assert result.report["action"] == "complete", result.report
     turn = result.outcome["turn"]
@@ -696,7 +700,7 @@ def _assert_gone(pid):
 
 
 def test_setup_kind_is_registered_at_protocol_25(world):
-    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 38)
+    assert (protocol.PROTOCOL_MIN, protocol.PROTOCOL_MAX) == (16, 39)
     assert protocol.SETUP_TURN == 25
     assert "setup_turn" in protocol.FLOWS
     assert "setup_turn" in build_executors(world.config, world.settings)

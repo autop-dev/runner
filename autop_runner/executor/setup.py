@@ -54,6 +54,8 @@ def make_setup_executor(
         job, packet = session.job, session.packet
         control, control_dir, refused = flowkit.clone_for(config, session)
         if refused is not None:
+            if refused.state == "failed":
+                return refused
             reason = {"reason": NOT_PREPARED, "note": NOT_PREPARED}
             return Outcome("abandoned", reason, effect_free=True)
         control_name = _repo_name(packet.get("control")) or control
@@ -99,7 +101,7 @@ def make_setup_executor(
                         held,
                         worktrees,
                     )
-                for name, default in repos:
+                for name, default in repos if gitenv.RUNNER_PROFILE != "solo" else ():
                     repo_dir = config.clone_of(name)
                     if (
                         repo_dir is None

@@ -38,6 +38,7 @@ from collections.abc import Callable
 
 from autop_runner import gitenv
 from autop_runner.credentials.broker import for_env
+from autop_runner.credentials.env import agent_env
 from autop_runner.executor import rubric, toolchain
 from autop_runner.executor.outcome import (
     PublicationVerification,
@@ -57,7 +58,11 @@ from autop_runner.executor.runtime_prep import (
     tool_output_env,
     watch_cancel,
 )
-from autop_runner.executor.settings import RuntimeSettings
+from autop_runner.executor.settings import (
+    SOLO_GH_DENIAL,
+    RuntimeSettings,
+    solo_allowed_tools,
+)
 from autop_runner.executor.telemetry import (
     EventSink,
     review_stream_text,
@@ -200,6 +205,7 @@ def run_agent(
     (spec 044, R027): keep process supervision and CLI preparation, but add no
     runner-owned ``AUTOP_*`` variable or the evidence hook that depends on them.
     """
+    env = agent_env(os.environ if env is None else env)
     # Analyst/setup sessions can start in a non-repository scratch directory.
     # Remember an existing checkout so deleting its marker cannot disable the
     # post-agent check. Every runner Git operation still requires strict inspection.
@@ -239,8 +245,7 @@ def run_agent(
                 False, "mobile device slot lease failed", subtype="spawn_failed"
             )
         device_env = {"AUTOP_DEVICE_SLOT": str(device_lease.slot)}
-        base_env = dict(os.environ) if env is None else dict(env)
-        device_process_env = devices.tool_env(settings.mobile, base_env)
+        device_process_env = devices.tool_env(settings.mobile, env)
         try:
             device_env = devices.prepare(
                 device_lease,
@@ -308,8 +313,6 @@ def run_agent(
                 )
             except Exception as exc:  # noqa: BLE001 - cleanup cannot replace outcome
                 log.warning("mobile device release failed: %r", exc)
-    if env is None:
-        env = dict(os.environ)
     if not inject_runner_env:
         env = {
             key: value
@@ -329,6 +332,13 @@ def run_agent(
         else settings.job_timeout_seconds
     )
     disallowed_tools = disallowed_tools or settings.disallowed_tools
+    if gitenv.RUNNER_PROFILE == "solo":
+        if allowed_tools:
+            allowed_tools = solo_allowed_tools(allowed_tools)
+        if SOLO_GH_DENIAL not in disallowed_tools.split(","):
+            disallowed_tools = ",".join(
+                filter(None, (disallowed_tools, SOLO_GH_DENIAL))
+            )
     provider = (provider or "claude").strip().lower()
     if (not prompt or not prompt.strip()) and not codex_review_base:
         return RunOutcome(False, "empty agent prompt", subtype="spawn_failed")

@@ -94,6 +94,8 @@ def make_authoring_executor(
         job, packet = session.job, session.packet
         repo, repo_dir, refused = flowkit.clone_for(config, session)
         if refused is not None:
+            if refused.state == "failed":
+                return refused
             reason = {"reason": NOT_PREPARED, "note": NOT_PREPARED}
             return Outcome("abandoned", reason, effect_free=True)
         control, default, repos = _names(packet)
@@ -110,7 +112,8 @@ def make_authoring_executor(
         clones = {
             name: str(path)
             for name in repos
-            if name.lower() != control.lower()
+            if gitenv.RUNNER_PROFILE != "solo"
+            and name.lower() != control.lower()
             and (path := config.clone_of(name)) is not None
         }
         sink = session.sink()
