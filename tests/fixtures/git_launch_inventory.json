@@ -248,7 +248,7 @@
     "reason": "Live heads and PR diffs use inspected bare Git with lazy fetching, object replacement, external diff and text conversion disabled. Solo writes use the runner-only lease-bound plane route."
   },
   "gitenv.py": {
-    "sha256": "ac5a45a07c9e7a3f97a6a1eaadb01096d66571d7d9da687594cfb05d71f2f6d5",
+    "sha256": "11005a73b4d8f64d0c2ae43c498e8b9e59f1c51cc2db471211fe5a655d114e3c",
     "reason": "Hardened explicit-file config reads and inspected submodule index reads. The startup profile selects transport and permits only the exact inert marker key in solo. Solo forge reads bind the inspected explicit Git directory."
   },
   "hooks/pre_pr_review_guard.sh": {

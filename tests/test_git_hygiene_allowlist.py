@@ -100,6 +100,25 @@ def test_fresh_clone_and_prepared_worktree_accepted(tmp_path, monkeypatch, lfs):
         assert result.returncode == 0, result.stderr
 
 
+def test_clone_made_with_the_shared_repository_policy_is_accepted(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    seed = _repo(tmp_path)
+    clone = tmp_path / "clone"
+    policy = [
+        arg
+        for key, value in gitenv.shared_repository_config(True)
+        for arg in ("-c", f"{key}={value}")
+    ]
+    _git(tmp_path, *policy, "clone", str(seed), str(clone))
+    # Git adds this key itself when it initialises a shared repository.
+    denied = _git(clone, "config", "--local", "receive.denyNonFastforwards")
+    assert denied.stdout.strip() == "true"
+    assert gitenv.unsafe_local_config(clone) is None
+
+
 @pytest.mark.parametrize("command", ["fetch", "ls-remote", "push"])
 @pytest.mark.parametrize(
     ("destination", "protocol"),

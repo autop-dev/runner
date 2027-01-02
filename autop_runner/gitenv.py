@@ -124,6 +124,7 @@ _LOCAL_KEYS = frozenset(
         "push.default",
         "push.autosetupremote",
         "push.recursesubmodules",
+        "receive.denynonfastforwards",
         "diff.submodule",
         "diff.ignoresubmodules",
         "diff.algorithm",
