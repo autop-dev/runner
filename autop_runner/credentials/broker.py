@@ -3,6 +3,8 @@
 Wire format (local only): the client sends one line `token\n` or
 `token <owner>/<repo>\n`; the broker answers one JSON line,
 `{"token": ..., "expires_at": ...}` or `{"error": "..."}`.
+A recorded Solo GitHub repository answers with a repo and `gh_mode`, without
+a token. The runner's in-process publishing preflight still checks the plane.
 `push\n` is answered with the refs and repository the job's `git push` may
 write plus its runner-owned scratch root, without asking the plane.
 `push <capability>\n` serves a short-lived runner-owned preservation scope.
@@ -24,6 +26,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import secrets
 import shutil
 import socket
@@ -97,6 +100,15 @@ class TokenBroker:
         # The `gh` shim's mode, sent with every token (spec 042 S6.2): the
         # runner's word, so an agent that unsets `AUTOP_GH_MODE` keeps it.
         self.gh_mode = gh_mode
+        self.solo_gh_repo = ""
+        if gitenv.RUNNER_PROFILE == "solo":
+            repo = (job.get("repo") or {}).get("github_repo")
+            if (
+                isinstance(repo, str)
+                and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo)
+                and repo.split("/")[1] not in {".", ".."}
+            ):
+                self.solo_gh_repo = repo
         # Runner-owned command-guard input; an agent cannot unset it.
         self.job_kind = str(job.get("kind") or "")
         # The refs the `git` shim lets a push write, asked of this process so
@@ -256,6 +268,12 @@ class TokenBroker:
                         or (self._lease_lost is not None and self._lease_lost.is_set())
                     ):
                         answer = {"error": "no current Solo push allowance"}
+                elif self.solo_gh_repo and (
+                    request == b"token" or request.startswith(b"token ")
+                ):
+                    answer = {"gh_mode": "solo-read", "repo": self.solo_gh_repo}
+                    if self._lease_lost is not None and self._lease_lost.is_set():
+                        answer = {"error": "no current Solo gh allowance"}
                 elif request == b"token":
                     answer = self._answer()
                 elif request.startswith(b"token "):

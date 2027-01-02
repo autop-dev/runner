@@ -4,7 +4,7 @@ The job's PATH puts a shim named `gh` first; the shim runs this module, which
 asks the broker for a token and execs the real binary with `GH_TOKEN` set and
 every other GitHub credential variable removed — so `gh` acts as the Coder App
 for the job's repository and nothing else. No token → exit 4 without running
-`gh` (fail closed).
+`gh` unless the broker allows repository-scoped Solo reads using the local login.
 """
 
 from __future__ import annotations
@@ -12,11 +12,12 @@ from __future__ import annotations
 import os
 import re
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from autop_runner.credentials.broker import request_token
 from autop_runner.credentials.git_helper import normalize_gh_repo, normalize_repo
 from autop_runner.credentials.refusal_log import append_refusal
+from autop_runner.forge.host import CREDENTIAL_HOST
 
 ENV_SOCKET = "AUTOP_TOKEN_SOCKET"
 ENV_REAL_GH = "AUTOP_REAL_GH"
@@ -137,6 +138,117 @@ def _subcommand(argv: list[str]) -> list[str]:
 
 
 _PR_READS = {"view", "list", "diff", "checks", "status"}
+
+# Only known options are forwarded. In particular, list search expressions
+# can widen a GitHub search beyond the repository selected by GH_REPO.
+_SOLO_READS = {
+    "api": ("--paginate --slurp --silent --include -i", "--preview -p"),
+    "issue list": ("", "--state -s"),
+    "issue view": ("--comments -c", ""),
+    "label list": ("", "--order --sort"),
+    "pr checks": ("--required --watch --fail-fast", "--interval -i"),
+    "pr diff": ("--name-only --patch", "--color --exclude -e"),
+    "pr list": ("", "--state -s --base -B --head -H"),
+    "pr view": ("--comments -c", ""),
+    "release list": ("--exclude-drafts --exclude-pre-releases", "--order -O"),
+    "release view": ("", ""),
+    "repo view": ("", "--branch -b"),
+    "run list": ("--all -a", "--branch -b --status -s --event -e --commit -c"),
+    "run view": ("--log --log-failed --exit-status -v", "--job -j --attempt -a"),
+    "workflow list": ("--all -a", ""),
+    "workflow view": ("--yaml -y", "--ref -r"),
+}
+
+
+def _solo_path(path: str) -> bool:
+    return (
+        path.isprintable()
+        and not any(char in path for char in r"\?#{}%;")
+        and not {".", ".."}.intersection(path.split("/"))
+    )
+
+
+def _solo_read_args(argv: list[str], repo: str) -> list[str] | None:
+    """Validate a closed argv grammar and drop redundant target selectors."""
+    api = argv[:1] == ["api"]
+    command = argv[: 1 if api else 2]
+    name = " ".join(command)
+    if name not in _SOLO_READS or (not api and len(command) != 2):
+        return None
+    switches, options = (set(flags.split()) for flags in _SOLO_READS[name])
+    listing = name.endswith(" list")
+    if listing:
+        options.update(("--limit", "-L"))
+    if name not in {"pr diff", "workflow view"}:
+        options.update(("--jq", "-q", "--template", "-t"))
+        if not api:
+            options.add("--json")
+    same_repo = {repo.casefold(), f"{CREDENTIAL_HOST}/{repo.casefold()}"}
+    selectors = (
+        {"--hostname": {CREDENTIAL_HOST}, "--method": {"get"}, "-X": {"get"}}
+        if api
+        else dict.fromkeys(("--repo", "-R"), same_repo)
+    )
+    options.update(selectors)
+    args, target = list(command), ""
+    rest = iter(argv[len(command) :])
+    for arg in rest:
+        flag, eq, value = arg.partition("=")
+        if not eq and len(arg) > 2 and arg[:2] in options:
+            flag, eq, value = arg[:2], "=", arg[2:]
+        if flag in options:
+            value = value if eq else next(rest, "")
+            if not value:
+                return None
+            if flag in selectors:
+                if value.casefold() not in selectors[flag]:
+                    return None
+            else:
+                if flag in {"--job", "-j"} and not re.fullmatch(r"[0-9]+", value):
+                    return None
+                args.append(f"{flag}={value}")
+        elif flag in switches and (not eq or value in {"true", "false"}):
+            args.append(arg)
+        elif not arg or arg.startswith("-") or target or listing:
+            return None
+        else:
+            target = arg
+    if name == "repo view":
+        same_repo.add(f"https://{CREDENTIAL_HOST}/{repo.casefold()}")
+        if target and target.casefold() not in same_repo:
+            return None
+        # gh repo view otherwise uses the checkout's remote on some versions.
+        return [*args, f"{CREDENTIAL_HOST}/{repo}"]
+    if not target:
+        return None if api else args
+    if api:
+        endpoint = target.removeprefix("/")
+        path = endpoint.partition("?")[0]
+        if not (
+            endpoint.isprintable()
+            and not set("#{}").intersection(endpoint)
+            and path.casefold().startswith(f"repos/{repo}/".casefold())
+            and _solo_path(unquote(path))
+        ):
+            return None
+        return [*args, endpoint]
+    if command[0] in {"pr", "issue"}:
+        kind = "pull" if command[0] == "pr" else "issues"
+        scope = re.escape(repo)
+        number = re.fullmatch(
+            rf"(?:#|{scope}#|https://{re.escape(CREDENTIAL_HOST)}/{scope}/{kind}/)?([0-9]+)",
+            target,
+            re.IGNORECASE | re.ASCII,
+        )
+        if number:
+            return [*args, number[1]]
+        if command[0] == "issue":
+            return None
+    if name == "run view" and not re.fullmatch(r"[0-9]+", target):
+        return None
+    return [*args, target] if _solo_path(target) and ":" not in target else None
+
+
 # What the authoring chat may run (spec 042 S6.2): reads only, as an
 # allowlist, so a card, label, release or alias cannot become a filing path.
 # None means every subcommand of a read-only command.
@@ -431,6 +543,25 @@ def main(argv: list[str] | None = None) -> int:
         return _refuse(
             f"autop: token broker unavailable: {type(exc).__name__}", 4, argv
         )
+    if answer.get("gh_mode") == "solo-read":
+        scoped = _solo_read_args(argv, answer["repo"])
+        if scoped is None:
+            return _refuse("autop: Solo gh only reads the recorded repository", 2, argv)
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in (*_STRIP, "GH_DEBUG", "DEBUG")
+        }
+        env.update(
+            GH_REPO=answer["repo"],
+            GH_HOST=CREDENTIAL_HOST,
+            GH_PROMPT_DISABLED="1",
+            GH_NO_UPDATE_NOTIFIER="1",
+            GH_TELEMETRY="false",
+            GH_PAGER="cat",
+        )
+        os.execve(real, [real, *scoped], env)
+        return 0  # unreachable
     if "token" not in answer:
         return _refuse(f"autop: no publishing token: {answer.get('error')}", 4, argv)
     if answer.get("job_kind") == "address_review" and _address_review_base_edit(

@@ -27,11 +27,7 @@ from autop_runner import gitenv
 from autop_runner.executor import provider_auth
 from autop_runner.executor.outcome import RunOutcome
 from autop_runner.executor.runtime import PUBLISHING_FLOWS, run_agent
-from autop_runner.executor.settings import (
-    SOLO_GH_DENIAL,
-    RuntimeSettings,
-    solo_allowed_tools,
-)
+from autop_runner.executor.settings import RuntimeSettings, solo_allowed_tools
 from autop_runner.executor.telemetry import EventSink, valid_provider_retry_at
 from autop_runner.executor.transport import implement_test_gate_timeout_seconds
 
@@ -64,9 +60,7 @@ def allowed_tools(flow: str | None = None) -> str:
 def disallowed_tools(settings: RuntimeSettings, flow: str | None = None) -> str:
     """`--allowedTools` is not a sandbox under skipped permissions, so implement
     also denies Projects commands explicitly."""
-    if gitenv.RUNNER_PROFILE == "solo":
-        return f"{settings.disallowed_tools},{SOLO_GH_DENIAL}"
-    if flow != "implement":
+    if flow != "implement" or gitenv.RUNNER_PROFILE == "solo":
         return settings.disallowed_tools
     return f"{settings.disallowed_tools},Bash(gh project:*)"
 

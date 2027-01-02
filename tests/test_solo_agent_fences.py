@@ -81,10 +81,8 @@ def test_gh_is_refused_whatever_the_arguments_and_real_gh_never_runs(job, operat
                     "gh is not available in Solo\n",
                 )
     client.publishing_token.assert_not_called()
-    settings = RuntimeSettings(state_dir=real.parent)
     for kind in KINDS:
         assert "Bash(gh" not in routing.allowed_tools(kind)
-        assert "Bash(gh:*)" in routing.disallowed_tools(settings, kind).split(",")
 
 
 @pytest.fixture

@@ -335,7 +335,10 @@ def run_agent(
     if gitenv.RUNNER_PROFILE == "solo":
         if allowed_tools:
             allowed_tools = solo_allowed_tools(allowed_tools)
-        if SOLO_GH_DENIAL not in disallowed_tools.split(","):
+        broker = for_env(env)
+        if not (
+            broker and broker.solo_gh_repo
+        ) and SOLO_GH_DENIAL not in disallowed_tools.split(","):
             disallowed_tools = ",".join(
                 filter(None, (disallowed_tools, SOLO_GH_DENIAL))
             )

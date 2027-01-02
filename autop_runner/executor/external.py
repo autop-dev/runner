@@ -68,6 +68,7 @@ def guard_script(
     scratch: str = "",
     block_project: bool = False,
     guard_log: str = "",
+    solo_gh_read: bool = False,
 ) -> str:
     """PATH guard for the same restricted git/gh operations Claude disallows.
 
@@ -75,6 +76,8 @@ def guard_script(
     get command wrappers as the equivalent best-effort guardrail.
     """
     if provider == "gh" and gitenv.RUNNER_PROFILE == "solo":
+        if solo_gh_read:
+            return f'#!/bin/sh\nexec {shlex.quote(real)} "$@"\n'
         return gh_refuse.SCRIPT
     target = shlex.quote(real)
     logger = shlex.quote(sys.executable)
@@ -323,8 +326,15 @@ def run_external_agent(
         pytest_progress_path = temp_path / PYTEST_PROGRESS_FILE
         guard_dir = temp_path / "bin"
         guard_dir.mkdir(mode=0o2750 if settings.isolation.separate else 0o700)
+        broker = for_env(env) if gitenv.RUNNER_PROFILE == "solo" else None
+        solo_gh_read = bool(broker and broker.solo_gh_repo)
         for guarded in ("git", "gh"):
-            real = shutil.which(guarded, path=env.get("PATH")) or shutil.which(guarded)
+            if guarded == "gh" and solo_gh_read:
+                real = str(broker.dir / "bin" / "gh")
+            else:
+                real = shutil.which(guarded, path=env.get("PATH")) or shutil.which(
+                    guarded
+                )
             if real:
                 path = guard_dir / guarded
                 path.write_text(
@@ -334,6 +344,7 @@ def run_external_agent(
                         scratch=scratch,
                         block_project=block_project,
                         guard_log=env.get("AUTOP_GUARD_LOG", ""),
+                        solo_gh_read=solo_gh_read,
                     )
                 )
                 path.chmod(0o750 if settings.isolation.separate else 0o700)
